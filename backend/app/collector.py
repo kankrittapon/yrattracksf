@@ -15,6 +15,7 @@ from .live_token import LiveTokenProvider
 from .repository import Repository
 from .sailfish import SailfishClient
 from .schemas import CollectorState, CollectorStatus, TransportMode
+from .telemetry_pipeline import TelemetryPipeline
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ class RaceCollector:
         sailfish: SailfishClient,
         repository: Repository,
         token_provider: LiveTokenProvider,
+        pipeline: TelemetryPipeline,
         on_finished: Callable[[str, dict[str, Any]], Awaitable[Any]] | None = None,
     ) -> None:
         self.race_cd = race_cd
@@ -58,6 +60,7 @@ class RaceCollector:
         self.sailfish = sailfish
         self.repository = repository
         self.token_provider = token_provider
+        self.pipeline = pipeline
         self.on_finished = on_finished
         self.status = CollectorStatus(race_cd=race_cd, state=CollectorState.IDLE)
         self._task: asyncio.Task[None] | None = None
@@ -151,7 +154,8 @@ class RaceCollector:
             if team.get("teamCd"):
                 self._entity_types[str(team["teamCd"]).lower()] = "athlete"
             row = normalize_team(team)
-            row["source"] = source
+            row["capture_mode"] = source
+            row["source"] = "sailfish"
             if (
                 main_wind
                 and row["captured_at_ms"]
@@ -169,23 +173,21 @@ class RaceCollector:
                 ))
                 row["wind_reading_captured_at_ms"] = main_wind["captured_at_ms"]
             if row["team_cd"] and row["captured_at_ms"]:
-                await self.repository.upsert(
-                    "athlete_readings",
-                    [row],
-                    "race_cd,team_cd,captured_at_ms",
-                )
+                # Local-PostgreSQL-first: queued for the local batch writer +
+                # live-state aggregator, not written to Supabase directly
+                # (planned.md telemetry refactor, PHASES 3-5).
+                row["received_at_ms"] = row["received_at_ms"] or int(time() * 1000)
+                self.pipeline.ingest_athlete(row)
                 stored += 1
         for instrument in instruments:
             if instrument.get("windInstrumentCd"):
                 self._entity_types[str(instrument["windInstrumentCd"]).lower()] = "wind"
             row = normalize_wind(instrument)
-            row["source"] = source
+            row["capture_mode"] = source
+            row["source"] = "sailfish"
             if row["wind_instrument_cd"] and row["captured_at_ms"]:
-                await self.repository.upsert(
-                    "wind_readings",
-                    [row],
-                    "race_cd,wind_instrument_cd,captured_at_ms",
-                )
+                row["received_at_ms"] = row["received_at_ms"] or int(time() * 1000)
+                self.pipeline.ingest_wind(row)
                 stored += 1
         self.status.normalized_readings += stored
         return stored
@@ -452,6 +454,12 @@ class RaceCollector:
             except TimeoutError:
                 pass
 
+    async def _mirror_raw_to_supabase(self, phase: str, payload: Any, received_at: datetime) -> None:
+        try:
+            await self.repository.store_raw(self.race_cd, None, phase, payload, received_at)
+        except Exception:
+            logger.warning("Best-effort Supabase raw_messages mirror failed for %s", self.race_cd)
+
     async def _poll_status(self) -> None:
         while not self._stop.is_set():
             try:
@@ -557,7 +565,13 @@ class RaceCollector:
         if frame.kind == "heartbeat":
             return
         phase = "recording" if self.status.state == CollectorState.RECORDING else "pre_start"
-        await self.repository.store_raw(self.race_cd, None, phase, frame.payload, now)
+        # Raw frames go to local Postgres via the low-priority queue by
+        # default (PHASE 8) - never Supabase, unless explicitly re-enabled
+        # for compatibility, in which case it's fire-and-forget so a slow/
+        # failed Supabase call never blocks message processing.
+        self.pipeline.ingest_raw(self.race_cd, "sailfish", None, phase, frame.payload)
+        if self.settings.supabase_raw_messages_enabled:
+            asyncio.create_task(self._mirror_raw_to_supabase(phase, frame.payload, now))
 
         if frame.kind == "command" and isinstance(frame.payload, dict):
             value = str(frame.payload.get("v") or "")
@@ -615,11 +629,13 @@ class CollectorManager:
         settings: Settings,
         sailfish: SailfishClient,
         repository: Repository,
+        pipeline: TelemetryPipeline,
         on_finished: Callable[[str, dict[str, Any]], Awaitable[Any]] | None = None,
     ) -> None:
         self.settings = settings
         self.sailfish = sailfish
         self.repository = repository
+        self.pipeline = pipeline
         self.on_finished = on_finished
         self.token_provider = LiveTokenProvider(settings, sailfish)
         self.collectors: dict[str, RaceCollector] = {}
@@ -632,6 +648,7 @@ class CollectorManager:
                 self.sailfish,
                 self.repository,
                 self.token_provider,
+                self.pipeline,
                 self.on_finished,
             )
         return self.collectors[race_cd]

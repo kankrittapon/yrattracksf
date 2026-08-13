@@ -52,6 +52,25 @@ class FakeTokenProvider:
         return {"token_source": "unavailable", "token_expires_at": None, "last_token_refresh_at": None}
 
 
+class FakePipeline:
+    def __init__(self) -> None:
+        self.athlete: list[dict] = []
+        self.wind: list[dict] = []
+        self.raw: list[tuple] = []
+
+    def ingest_athlete(self, row: dict) -> bool:
+        self.athlete.append(row)
+        return True
+
+    def ingest_wind(self, row: dict) -> bool:
+        self.wind.append(row)
+        return True
+
+    def ingest_raw(self, race_cd, source, topic, phase, payload) -> bool:
+        self.raw.append((race_cd, source, topic, phase, payload))
+        return True
+
+
 def make_collector(on_finished=None) -> tuple[RaceCollector, FakeRepository]:
     repository = FakeRepository()
     settings = SimpleNamespace(
@@ -59,6 +78,7 @@ def make_collector(on_finished=None) -> tuple[RaceCollector, FakeRepository]:
         wind_freshness_seconds=5,
         sailfish_snapshot_fallback_enabled=True,
         sailfish_snapshot_fallback_seconds=0.05,
+        supabase_raw_messages_enabled=False,
     )
     collector = RaceCollector(
         "race-1",
@@ -66,6 +86,7 @@ def make_collector(on_finished=None) -> tuple[RaceCollector, FakeRepository]:
         FakeSailfish(),
         repository,
         FakeTokenProvider(),
+        FakePipeline(),
         on_finished,
     )
     return collector, repository
@@ -181,10 +202,12 @@ async def test_store_snapshot_readings_tags_source() -> None:
     stored = await collector._store_snapshot_readings(snapshot, source="snapshot_fallback")
 
     assert stored == 2
-    athlete_rows = repository.upserted["athlete_readings"]
-    wind_rows = repository.upserted["wind_readings"]
-    assert athlete_rows[0]["source"] == "snapshot_fallback"
-    assert wind_rows[0]["source"] == "snapshot_fallback"
+    athlete_rows = collector.pipeline.athlete
+    wind_rows = collector.pipeline.wind
+    assert athlete_rows[0]["capture_mode"] == "snapshot_fallback"
+    assert athlete_rows[0]["source"] == "sailfish"
+    assert wind_rows[0]["capture_mode"] == "snapshot_fallback"
+    assert wind_rows[0]["source"] == "sailfish"
     assert collector.status.normalized_readings == 2
 
 

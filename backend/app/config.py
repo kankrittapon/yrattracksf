@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field, HttpUrl, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -46,6 +46,29 @@ class Settings(BaseSettings):
     raw_runtime_clear_after_hours: int = 24
     archive_after_days: int = 7
     archive_scheduler_interval_seconds: int = 3600
+
+    # Local-PostgreSQL-first telemetry pipeline. local_database_url defaults
+    # to archive_database_url (same instance, ai-brain:5433) since that is
+    # the only local Postgres this project provisions; kept separate so the
+    # two can diverge later without renaming anything.
+    local_database_url: str = ""
+    telemetry_queue_maxsize: int = 20_000
+    telemetry_low_priority_queue_maxsize: int = 5_000
+    telemetry_batch_size: int = 200
+    telemetry_flush_interval_ms: int = 150
+    live_sync_interval_ms: int = 350
+    local_telemetry_retention_days: int = 30
+    local_raw_retention_days: int = 14
+    supabase_raw_messages_enabled: bool = False
+    supabase_retry_min_seconds: float = 1.0
+    supabase_retry_max_seconds: float = 60.0
+
+    @field_validator("local_database_url", mode="after")
+    @classmethod
+    def default_local_database_url(cls, value: str, info: Any) -> str:
+        if value:
+            return value
+        return info.data.get("archive_database_url", "")
 
     @field_validator("cors_origins", mode="before")
     @classmethod

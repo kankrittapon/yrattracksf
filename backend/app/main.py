@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from .hawkcast import router as hawkcast_router
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -11,8 +12,10 @@ from .archive import ArchiveManager
 from .collector import CollectorManager
 from .config import get_settings
 from .history import HistoryImportManager
+from .live_sync import LiveStateAggregator
 from .repository import Repository
 from .sailfish import SailfishClient
+from .telemetry_pipeline import TelemetryPipeline
 from .tracker import TrackerMonitor
 from .schemas import (
     ArmRequest,
@@ -29,6 +32,7 @@ from .security import control_rate_limit, public_rate_limit, require_admin, requ
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level)
+logger = logging.getLogger(__name__)
 
 
 def _timestamp_iso(value: Any) -> str | None:
@@ -127,12 +131,94 @@ async def _arm_race(race_cd: str, actor_id: str, reason: str) -> CollectorStatus
     return await collector.arm()
 
 
+async def _fetch_active_races(repository: Repository) -> list[dict[str, Any]]:
+    return await repository.select(
+        "races",
+        columns="race_cd",
+        filters={"sailfish_status": "eq.50", "collection_enabled": "eq.true"},
+    )
+
+
+async def _bootstrap_active_collectors(app: FastAPI) -> bool:
+    """Fetches races that should already be collecting and arms them.
+
+    Returns True on success. Called once at startup and, if Supabase was
+    unavailable at that point, retried in the background (see
+    _bootstrap_retry_loop) so a temporary Supabase outage delays which
+    races auto-resume but never prevents the backend from serving traffic.
+    """
+    try:
+        active_races = await _fetch_active_races(app.state.repository)
+    except Exception as exc:
+        logger.warning("Startup bootstrap: could not fetch active races from Supabase (%s)", exc)
+        app.state.health.record_supabase_error(exc)
+        return False
+    app.state.health.record_supabase_success()
+    for race in active_races:
+        await app.state.collectors.get_or_create(str(race["race_cd"])).arm()
+    return True
+
+
+async def _bootstrap_retry_loop(app: FastAPI) -> None:
+    delay = settings.supabase_retry_min_seconds
+    while not app.state.health.bootstrap_complete:
+        try:
+            await asyncio.wait_for(app.state.bootstrap_stop.wait(), timeout=delay)
+            return
+        except TimeoutError:
+            pass
+        if await _bootstrap_active_collectors(app):
+            app.state.health.bootstrap_complete = True
+            logger.info("Startup bootstrap: active-race sync recovered from Supabase")
+            return
+        delay = min(delay * 2, settings.supabase_retry_max_seconds)
+
+
+class HealthState:
+    """PHASE 1 degraded-mode health tracking - independent of any single
+    component so /health/status can report a coherent picture even when
+    Supabase, local Postgres, or both are down at once."""
+
+    def __init__(self) -> None:
+        self.bootstrap_complete = False
+        self.supabase_last_error: str | None = None
+        self.supabase_last_error_at: datetime | None = None
+        self.supabase_last_success_at: datetime | None = None
+
+    def record_supabase_error(self, exc: Exception) -> None:
+        self.supabase_last_error = str(exc)
+        self.supabase_last_error_at = datetime.now(UTC)
+
+    def record_supabase_success(self) -> None:
+        self.supabase_last_success_at = datetime.now(UTC)
+
+    @property
+    def supabase_available(self) -> bool:
+        if self.supabase_last_success_at is None:
+            return self.supabase_last_error_at is None
+        if self.supabase_last_error_at is None:
+            return True
+        return self.supabase_last_success_at >= self.supabase_last_error_at
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     repository = Repository(settings)
     sailfish = SailfishClient(settings)
     app.state.repository = repository
     app.state.sailfish = sailfish
+    app.state.health = HealthState()
+    app.state.bootstrap_stop = asyncio.Event()
+
+    # Local-PostgreSQL-first telemetry pipeline (queue -> local batch writer
+    # -> live-state aggregator). Starts unconditionally: local persistence
+    # must keep working even if Supabase never comes up this session.
+    app.state.pipeline = TelemetryPipeline(settings)
+    await app.state.pipeline.start()
+    app.state.live_sync = LiveStateAggregator(settings, repository)
+    app.state.pipeline.bind_live_sync(app.state.live_sync)
+    await app.state.live_sync.start()
+
     app.state.history = HistoryImportManager(settings, sailfish, repository)
     await app.state.history.start()
     app.state.tracker_monitor = TrackerMonitor(settings, sailfish, repository)
@@ -143,24 +229,40 @@ async def lifespan(app: FastAPI):
     async def _on_race_finished(race_cd: str, race: dict[str, Any]) -> None:
         await app.state.history.schedule_after_finish(race_cd, race)
 
-    app.state.collectors = CollectorManager(settings, sailfish, repository, on_finished=_on_race_finished)
-    active_races = await repository.select(
-        "races",
-        columns="race_cd",
-        filters={"sailfish_status": "eq.50", "collection_enabled": "eq.true"},
+    app.state.collectors = CollectorManager(
+        settings, sailfish, repository, app.state.pipeline, on_finished=_on_race_finished
     )
-    for race in active_races:
-        await app.state.collectors.get_or_create(str(race["race_cd"])).arm()
+
+    # PHASE 1: a Supabase outage during startup must not be fatal. The
+    # bootstrap query that used to run unguarded here is now best-effort;
+    # if it fails, the backend still starts in degraded mode (local
+    # telemetry collection available, live Supabase sync buffering/
+    # retrying) and a background task keeps retrying until it succeeds.
+    bootstrapped = await _bootstrap_active_collectors(app)
+    app.state.health.bootstrap_complete = bootstrapped
+    app.state.bootstrap_retry_task = None
+    if not bootstrapped:
+        app.state.bootstrap_retry_task = asyncio.create_task(
+            _bootstrap_retry_loop(app), name="bootstrap-retry"
+        )
+
     yield
+    app.state.bootstrap_stop.set()
+    if app.state.bootstrap_retry_task:
+        app.state.bootstrap_retry_task.cancel()
+        await asyncio.gather(app.state.bootstrap_retry_task, return_exceptions=True)
     await app.state.collectors.shutdown()
     await app.state.archive.shutdown()
     await app.state.tracker_monitor.shutdown()
     await app.state.history.shutdown()
+    await app.state.live_sync.shutdown()
+    await app.state.pipeline.shutdown()
     await sailfish.close()
     await repository.close()
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app.include_router(hawkcast_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -173,6 +275,29 @@ app.add_middleware(
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "sailfish-collector"}
+
+
+@app.get("/health/status")
+async def health_status() -> dict[str, Any]:
+    """PHASE 1/11: enough information to answer, without reading logs,
+    whether Supabase and local Postgres are up, whether live sync is
+    keeping pace, and whether anything is being dropped."""
+    health_state: HealthState = app.state.health
+    pipeline: TelemetryPipeline = app.state.pipeline
+    supabase_available = health_state.supabase_available
+    return {
+        "backend": "running",
+        "supabase": "available" if supabase_available else "unavailable",
+        "supabase_degraded": not supabase_available,
+        "supabase_last_success_at": health_state.supabase_last_success_at.isoformat()
+        if health_state.supabase_last_success_at else None,
+        "supabase_last_error": health_state.supabase_last_error,
+        "supabase_last_error_at": health_state.supabase_last_error_at.isoformat()
+        if health_state.supabase_last_error_at else None,
+        "bootstrap_complete": health_state.bootstrap_complete,
+        "local_postgres": "available" if pipeline.local_db.available else "unavailable",
+        "telemetry": pipeline.status(),
+    }
 
 
 @app.get("/races/discover", dependencies=[Depends(control_rate_limit)])
@@ -300,6 +425,82 @@ async def public_archive_athlete_history(
             PUBLIC_ARCHIVE_ATHLETE_QUERY, race_cd, team_cd, from_ms, to_ms, sample_seconds
         )
     return [dict(row) for row in rows]
+
+
+MAX_TRACK_POINTS = 5000
+VALID_RESOLUTIONS = {"raw", "1s", "2s", "5s", "10s"}
+
+
+def _validate_resolution(resolution: str) -> str:
+    if resolution not in VALID_RESOLUTIONS:
+        raise HTTPException(status_code=400, detail=f"resolution must be one of {sorted(VALID_RESOLUTIONS)}")
+    return resolution
+
+
+@app.get("/api/races/{race_cd}/track", dependencies=[Depends(control_rate_limit)])
+async def race_track(
+    race_cd: str,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+    resolution: str = "raw",
+    max_points: int = 2000,
+    team_cd: str | None = None,
+    principal: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    """PHASE 9: reads local Postgres, never Supabase - this is the history/
+    replay path, decoupled from live-state publishing so a large query here
+    can never add latency to the live pipeline."""
+    _validate_resolution(resolution)
+    points = await app.state.pipeline.local_db.fetch_track(
+        race_cd,
+        team_cd=team_cd,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        resolution=resolution,
+        max_points=min(max_points, MAX_TRACK_POINTS),
+    )
+    return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}
+
+
+@app.get("/api/races/{race_cd}/athletes/{team_cd}/track", dependencies=[Depends(control_rate_limit)])
+async def athlete_track(
+    race_cd: str,
+    team_cd: str,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+    resolution: str = "raw",
+    max_points: int = 5000,
+    principal: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    _validate_resolution(resolution)
+    points = await app.state.pipeline.local_db.fetch_track(
+        race_cd,
+        team_cd=team_cd,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        resolution=resolution,
+        max_points=min(max_points, MAX_TRACK_POINTS),
+    )
+    return {"race_cd": race_cd, "team_cd": team_cd, "resolution": resolution, "count": len(points), "points": points}
+
+
+@app.get("/api/races/{race_cd}/replay", dependencies=[Depends(control_rate_limit)])
+async def race_replay(
+    race_cd: str,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+    resolution: str = "5s",
+    max_points: int = 2000,
+    principal: Principal = Depends(require_admin),
+) -> dict[str, Any]:
+    """Multi-team replay: same downsampled read, defaults to a coarser
+    resolution than /track since replay renders every boat at once."""
+    _validate_resolution(resolution)
+    points = await app.state.pipeline.local_db.fetch_track(
+        race_cd, from_ms=from_ms, to_ms=to_ms, resolution=resolution,
+        max_points=min(max_points, MAX_TRACK_POINTS),
+    )
+    return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}
 
 
 @app.get("/history-imports", dependencies=[Depends(control_rate_limit)])

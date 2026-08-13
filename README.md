@@ -1,29 +1,55 @@
 # YRAT Track SF — SailFish Race Intelligence
 
-ระบบเก็บ แสดง และเล่นย้อนหลังข้อมูลการแข่งขันเรือใบจาก SailFish
-Repository นี้มีระบบหลัก 3 ส่วน ได้แก่ Frontend, Backend Collector และ Supabase
+ระบบเก็บ แสดง และเล่นย้อนหลังข้อมูลการแข่งขันเรือใบจาก SailFish และ Hawkcast
+Repository นี้มีระบบหลัก 3 ส่วน ได้แก่ Frontend, Backend (FastAPI + Local PostgreSQL) และ Supabase
+
+**สถานะเอกสารนี้:** ปรับปรุงให้ตรงกับสถาปัตยกรรม Local-PostgreSQL-first ของ telemetry
+pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Local PostgreSQL เป็นแหล่งเก็บ
+ประวัติหลัก, Supabase เก็บเฉพาะ live state/metadata) เอกสารด้านล่างอธิบายเฉพาะสิ่งที่มีอยู่
+จริงในโค้ด ไม่ใช่แผนงานที่ยังไม่ได้ทำ (แผนที่ยังไม่ทำจะระบุว่า **PLANNED** ชัดเจน)
 
 ## ภาพรวมระบบ
 
 ```text
-                               อ่านข้อมูลสด/ย้อนหลัง
+                               อ่านข้อมูลสด/ย้อนหลัง (live/metadata เท่านั้น)
 ผู้ชมและสมาชิก ───────────────→ Vercel Frontend ───────────────→ Supabase
                                       │                            ↑
-                                      │ คำสั่ง Admin               │ บันทึกข้อมูล
-                                      │ (Browser ต้องต่อ Tailscale) │
+                                      │ คำสั่ง Admin               │ live state + metadata
+                                      │ (Browser ต้องต่อ Tailscale) │ (ไม่ใช่ telemetry เต็มรูปแบบ)
                                       ↓                            │
                              Tailscale Serve HTTPS                 │
                                       ↓                            │
-                              ai-brain FastAPI ────────────────────┘
-                                      │
-                                      ├─ SailFish REST
-                                      └─ SailFish WebSocket
+                              ai-brain FastAPI (container: sailfish_collector) ─┘
+                                      │        │
+                     SailFish REST/WS │        │ POST /internal/hawkcast/ingest
+                                      │        │
+                                      ▼        ▼
+                              Common Telemetry Pipeline (bounded queue)
+                                      │                    │
+                                      ▼                    ▼
+                          Local PostgreSQL          Live-State Aggregator
+                    (ai-brain, sailfish_archive_     (coalesces, publishes
+                     postgres:5433) - full raw/       newest state only,
+                     normalized history, source        every LIVE_SYNC_
+                     of truth for replay                INTERVAL_MS)
+                                                              │
+                                                              ▼
+                                                          Supabase
 ```
 
-- Frontend อ่านข้อมูลจาก Supabase โดยตรง
+- Frontend อ่านข้อมูลจาก Supabase โดยตรง (live state ปัจจุบัน + metadata เท่านั้น ไม่ใช่ telemetry
+  แบบละเอียดทุก packet อีกต่อไป)
 - คำสั่งควบคุมถูกส่งจาก Browser ของ Admin ไป `ai-brain` ผ่าน Tailscale
-- Vercel Server ไม่ได้เชื่อมเข้า private network และไม่ได้เรียก Backend แทน Browser
+- Vercel Server ไม่ได้เชื่อมเข้า private network และไม่ได้เรียก Backend แทน Browser และไม่มีการ
+  deploy/รัน Frontend บน `ai-brain` เลย — production Frontend อยู่บน Vercel เท่านั้น
 - Backend ติดต่อ SailFish และ Supabase แบบขาออก และไม่เปิดพอร์ตสู่อินเทอร์เน็ต
+- Container ชื่อ `sailfish_collector` (ตาม `docker-compose.yml`) รันกระบวนการ Backend
+  ทั้งหมด ไม่ใช่แค่ตัวเก็บ SailFish อีกต่อไป — ชื่อ container เป็นชื่อประวัติศาสตร์ที่ยังไม่ได้
+  เปลี่ยน เพราะระบบตอนนี้รวมทั้ง SailFish collector, Hawkcast ingest, telemetry pipeline,
+  archive/retention และ history API ไว้ในโปรเซสเดียว
+- Telemetry ความถี่สูง (ตำแหน่ง GPS, ข้อมูลลม) จาก **ทั้ง SailFish และ Hawkcast** เข้า
+  Common Telemetry Pipeline เดียวกัน (`backend/app/telemetry_pipeline.py`) แล้วเขียนลง
+  Local PostgreSQL ก่อนเป็นอันดับแรก — ไม่เขียนตรงไป Supabase ต่อ packet อีกต่อไป
 - หน้า `/public` อ่านเฉพาะข้อมูลที่อนุญาตผ่าน Supabase RPC และไม่แสดงพิกัดเรือ
 
 ## ส่วนไหนใช้งานอยู่
@@ -31,8 +57,9 @@ Repository นี้มีระบบหลัก 3 ส่วน ได้แ�
 | ตำแหน่ง | สถานะ | หน้าที่ |
 |---|---|---|
 | `frontend/` | ใช้งานหลัก | Next.js + TypeScript Dashboard สำหรับ Vercel |
-| `backend/` | ใช้งานหลัก | FastAPI Collector และตัวนำเข้าข้อมูลย้อนหลังบน `ai-brain` |
-| `supabase/` | ใช้งานหลัก | PostgreSQL schema, RLS, RPC สาธารณะ และ Cron cleanup |
+| `backend/` | ใช้งานหลัก | FastAPI Collector + Telemetry Pipeline + ตัวนำเข้าข้อมูลย้อนหลังบน `ai-brain` |
+| `hawkcast-bridge-v2.1/` | ใช้งานหลัก (หยุดชั่วคราว) | Hawkcast Extension Bridge, รันด้วย `hawkcast-bridge.service` พอร์ต 8090 — ปัจจุบันหยุดโดยตั้งใจหลังเหตุการณ์ Supabase, ยังไม่ได้ commit เข้า git repository นี้ |
+| `supabase/` | ใช้งานหลัก | PostgreSQL schema, RLS, RPC สาธารณะ, live state และ Cron cleanup (ไม่ใช่ full telemetry archive) |
 | `sailfish-inspector-extension/` | เครื่องมือวิเคราะห์ | Chrome/Edge Extension สำหรับจับ REST/WebSocket และค้นหา protocol |
 | `tools/sailfish-network-inspector.user.js` | เครื่องมือสำรอง | Userscript สำหรับจับ network จาก DevTools/หน้า SailFish |
 | `tools/USERSCRIPT-IPHONE.md` | เอกสารเครื่องมือ | วิธีใช้ Userscript บนอุปกรณ์ที่รองรับ |
@@ -121,7 +148,12 @@ subscribe ใหม่ และใช้ unique keys ป้องกันข�
 
 ## ข้อมูลที่เก็บ
 
-### Metadata
+ข้อมูลแบ่งเป็นสองฝั่งตามสถาปัตยกรรม Local-PostgreSQL-first: **Supabase** เก็บ metadata
+และ live/current state เท่านั้น ส่วน **Local PostgreSQL** (`sailfish_archive_postgres`,
+`127.0.0.1:5433` บน `ai-brain`) เป็นแหล่งเก็บ telemetry แบบละเอียดทุก packet และเป็น
+source of truth สำหรับ replay/history
+
+### Supabase — Metadata (control plane)
 
 - `matches` — รายการการแข่งขัน
 - `race_classes` — ประเภทเรือ
@@ -129,29 +161,143 @@ subscribe ใหม่ และใช้ unique keys ป้องกันข�
 - `teams` — นักกีฬา/ทีม/เลขใบเรือ
 - `devices` — อุปกรณ์
 - `wind_instruments` — ทุ่นหรือเครื่องวัดลม
-
-### ข้อมูลตามเวลา
-
-- `athlete_readings` — SOG, COG, พิกัด และค่าที่คำนวณรายคน
-- `wind_readings` — ความเร็วลม ทิศลม และตำแหน่งทุ่น
-- `race_events` — เหตุการณ์ Start/Finish และเหตุการณ์ควบคุม
-
-### สถานะล่าสุด
-
-- `live_athlete_state` — ค่าล่าสุดของนักกีฬาแต่ละคน
-- `live_wind_state` — ค่าล่าสุดของลม
-- `collector_status` — สถานะ Collector
-- `collector_runs` — ประวัติการรัน Collector
-- `history_imports` — งานนำเข้าข้อมูลย้อนหลัง
-
-### ตรวจสอบและวินิจฉัย
-
-- `raw_messages` — payload ต้นฉบับ เก็บ 30 วัน
-- `data_quality_events` — ปัญหาคุณภาพข้อมูล
+- `history_imports` — งานนำเข้าข้อมูลย้อนหลัง (SailFish REST history)
 - `audit_logs` — การสั่งงานและการเข้าถึงที่ต้องตรวจสอบ
+- `data_quality_events` — ปัญหาคุณภาพข้อมูล
+- `collector_status` — สถานะ Collector
 
-Unique key ของนักกีฬาคือ `race_cd + team_cd + captured_at_ms` และของลมคือ
-`race_cd + wind_instrument_cd + captured_at_ms`
+### Supabase — Live state เท่านั้น (ไม่ใช่ full telemetry archive อีกต่อไป)
+
+- `live_athlete_state` — **หนึ่งแถวต่อนักกีฬาต่อรอบ** อัปเดตทับด้วยค่าล่าสุด ไม่โต
+  ตามจำนวน packet (coalesced upsert ทุก `LIVE_SYNC_INTERVAL_MS`)
+- `raw_messages` — เดิมเก็บ raw payload ทุก packet โดย **ไม่มีการลบตาม `expires_at`
+  จริง** (ช่องโหว่ที่ทำให้ Supabase เต็มจนเกิดเหตุการณ์ resource exhaustion) ปัจจุบัน
+  **ปิดโดย default** ผ่าน `SUPABASE_RAW_MESSAGES_ENABLED=false` — raw frame ทุกตัวเข้า
+  Local PostgreSQL (`raw_frames`) แทน Supabase ไม่ใช่ปลายทางหลักของ raw telemetry อีกต่อไป
+
+### Local PostgreSQL — Telemetry เต็มรูปแบบ (source of truth สำหรับ replay/history)
+
+ตารางจริงตาม `backend/archive_schema.sql`:
+
+- `raw_frames` — raw WebSocket/Hawkcast frame ทุกตัว (`race_cd`, `source`, `topic`,
+  `phase`, `payload`, `received_at`) แทนที่ Supabase `raw_messages` เป็นปลายทาง default
+- `telemetry_athlete_readings` — SOG, COG, พิกัด และค่าที่คำนวณรายคน ทุก packet จริง
+  มีคอลัมน์ `source` (`sailfish` หรือ `hawkcast`) เพื่อรวมสองแหล่งในตารางเดียว
+- `telemetry_wind_readings` — ความเร็วลม ทิศลม และตำแหน่งทุ่น ทุก packet จริง
+- `ranking_snapshots` — snapshot อันดับ (optional, ยังไม่ได้ใช้งานทุก path)
+- `ingestion_metadata` — สถานะการนำเข้าต่อ `(race_cd, source)` สำหรับ health/diagnostics
+- `athlete_readings`, `wind_readings` (ตารางเดิม) — ปลายทาง **cold archive** ที่
+  `ArchiveManager` ย้ายข้อมูลเก่าจาก Supabase มาเก็บ แยกจากตาราง `telemetry_*` ข้างบน
+  ซึ่งเป็นปลายทาง **live write path** ของ pipeline ใหม่ — สองระบบทำงานอิสระกัน
+  ใช้ Postgres instance เดียวกัน
+
+Unique key ของนักกีฬาใน `telemetry_athlete_readings` คือ
+`race_cd + team_cd + captured_at_ms + source` และของลมคือ
+`race_cd + wind_instrument_cd + captured_at_ms + source`
+
+## Common Telemetry Pipeline
+
+โค้ดใน `backend/app/`:
+
+```text
+SailFish collector ─┐
+                     ├→ TelemetryPipeline.ingest_athlete/ingest_wind/ingest_raw()
+Hawkcast ingest ─────┘        (backend/app/telemetry_pipeline.py)
+                               │
+                          TelemetryQueue (backend/app/telemetry_queue.py)
+                          bounded asyncio.Queue, high priority (ตำแหน่ง/อันดับ)
+                          กับ low priority (raw frame) แยกกัน — คิวเต็มจะ drop
+                          ไม่ block และไม่โตไม่จำกัด
+                               │
+                    ┌──────────┴───────────┐
+                    ▼                      ▼
+          LocalTelemetryWriter    LiveStateAggregator
+          (backend/app/local_db.py)  (backend/app/live_sync.py)
+          batch insert → Local PG    coalesce ต่อ (race_cd, team_cd) แล้ว
+                                      publish ค่าล่าสุดเท่านั้นไป Supabase
+```
+
+### Batch write เข้า Local PostgreSQL
+
+Flush เมื่อถึงอย่างใดอย่างหนึ่งก่อน (hybrid):
+
+- ขนาด batch ถึง `TELEMETRY_BATCH_SIZE` (default 200 แถว) หรือ
+- เวลาผ่านไป `TELEMETRY_FLUSH_INTERVAL_MS` (default 150ms)
+
+### Live-state coalescing ไป Supabase
+
+- `LiveStateAggregator` เก็บค่าล่าสุดต่อ `(race_cd, team_cd)` ในหน่วยความจำ ไม่ใช่คิว
+- Publish ทุก `LIVE_SYNC_INTERVAL_MS` (default 350ms) โดยส่งเฉพาะค่าล่าสุดต่อคีย์ —
+  ถ้ามี 10 packet มาระหว่าง publish รอบเดียว ส่งไป Supabase แค่ 1 แถวต่อคน ไม่ใช่ 10
+- ตาราง `live_athlete_state` จึงมีจำนวนแถวคงที่ตามจำนวนนักกีฬา ไม่โตตามเวลา
+
+### Degraded mode เมื่อ Supabase มีปัญหา
+
+เหตุการณ์เดิม (Supabase คืน `503`) ทำให้ FastAPI lifespan โยน exception ตอน startup
+จน Docker restart loop ไม่รู้จบ — ตอนนี้แก้แล้ว:
+
+- Startup bootstrap query ห่อด้วย try/except; ถ้า Supabase ใช้ไม่ได้ตอน startup
+  Backend ยัง**เริ่มทำงานได้ปกติ** ในสถานะ degraded (ดู `/health/status`)
+- Background task ลอง sync รอบที่ active ซ้ำแบบ exponential backoff
+  (`SUPABASE_RETRY_MIN_SECONDS` ถึง `SUPABASE_RETRY_MAX_SECONDS`)
+- การเก็บ telemetry เข้า Local PostgreSQL ไม่ขึ้นกับ Supabase เลย ยังทำงานต่อได้แม้
+  Supabase ล่มทั้งหมด
+- `LiveStateAggregator` เมื่อ publish ไม่สำเร็จ จะ backoff และเก็บเฉพาะค่าล่าสุดต่อคีย์ไว้
+  **ไม่สะสม backlog ค่าเก่า** — เมื่อ Supabase กลับมา จะ publish "สถานะปัจจุบัน" ไม่ใช่
+  "ทุกค่าที่พลาดไประหว่างที่ล่ม"
+
+### ผลทดสอบ latency (จาก perf test ในสภาพแวดล้อม dev, ไม่ใช่ SLA)
+
+รันด้วย `backend/tools/telemetry_perf_test.py` ที่จำลอง 50 devices × 1Hz/5Hz บน Local
+Postgres จริง (`sailfish_archive_postgres`) และ Supabase จำลอง — เป้าหมายภายในคือ
+end-to-end (source packet → Supabase live-state) ไม่เกิน ~1 วินาที p95 ผลที่วัดได้ใน
+การรันครั้งล่าสุด: ingest acceptance ~0.01–0.06ms, local write ~15–22ms,
+live publish ~21ms + คิวรอ coalescing สูงสุด `LIVE_SYNC_INTERVAL_MS` (~350ms)
+รวมประมาณ **~370ms worst case ในสภาพแวดล้อมทดสอบ** — ตัวเลขนี้เป็นผลวัดจาก
+perf test เท่านั้น ไม่ใช่ SLA ที่รับประกันในโปรดักชันจริงซึ่งมี network latency ของ
+Supabase จริงเพิ่มเข้ามา
+
+### Retention
+
+- `LOCAL_TELEMETRY_RETENTION_DAYS` (default 30) — อายุสูงสุดของ
+  `telemetry_athlete_readings` / `telemetry_wind_readings` ใน Local PostgreSQL
+- `LOCAL_RAW_RETENTION_DAYS` (default 14) — อายุสูงสุดของ `raw_frames`
+- Purge รันเป็น background task ของ pipeline เอง (`TelemetryPipeline._retention_loop`,
+  ทุก 1 ชั่วโมง) **ไม่ขึ้นกับ Supabase หรือ startup path ที่พึ่ง Supabase เลย**
+- ค่าเก่าจาก Supabase (`athlete_readings`/`wind_readings` เดิม) ยังใช้
+  `RAW_RUNTIME_CLEAR_AFTER_HOURS` และ `ARCHIVE_AFTER_DAYS` ตามเดิมผ่าน `ArchiveManager`
+  ซึ่งเป็นคนละระบบกับ retention ของ Local-first pipeline ข้างบน
+
+## Hawkcast Integration
+
+```text
+Hawkcast (งานสาธารณะ, เลือก Event/Heat)
+        ↓
+Browser Extension (จับคู่อุปกรณ์ GPS กับนักกีฬาตาม ranking/athlete_id)
+        ↓
+Hawkcast Bridge (uvicorn, พอร์ต 8090, source: hawkcast-bridge-v2.1/)
+        ↓ POST พร้อม X-Hawkcast-Internal-Token
+POST /internal/hawkcast/ingest  (backend/app/hawkcast.py)
+        ↓
+Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
+```
+
+- Extension เลือก Event/Heat ของ Hawkcast แล้วจับคู่อุปกรณ์ GPS กับนักกีฬาจาก ranking
+  ที่ Hawkcast ส่งมา ก่อนส่งต่อให้ Bridge
+- **Hawkcast Bridge** เป็น service แยกที่รันด้วย systemd (`hawkcast-bridge.service`,
+  `WorkingDirectory=hawkcast-bridge-v2.1/`) ฟัง `uvicorn example_main:app --port 8090`
+  แล้วยิง POST ไปที่ `HAWKCAST_YRAT_URL` (ค่า default ชี้ไป
+  `http://127.0.0.1:8000/internal/hawkcast/ingest` — พอร์ต 8000 คือ Backend เดียวกับ
+  SailFish collector) พร้อม header `HAWKCAST_YRAT_TOKEN`
+- **ห้าม publish ค่า token จริง** ของ `HAWKCAST_INTERNAL_TOKEN` / `HAWKCAST_YRAT_TOKEN`
+  ที่ไหนก็ตาม — ตรวจด้วย `hmac.compare_digest` ฝั่ง backend (`backend/app/hawkcast.py`)
+- Reading จาก Hawkcast ถูก normalize แล้วเข้า pipeline เดียวกับ SailFish
+  (`pipeline.ingest_athlete(...)`, มีคอลัมน์ `source="hawkcast"`) — metadata
+  (`matches`/`races`/`teams`/`devices`) ยัง upsert ตรงไป Supabase เหมือนเดิมเพราะเป็น
+  ข้อมูล control-plane ความถี่ต่ำ ไม่ใช่ high-frequency telemetry
+- ปัจจุบัน `hawkcast-bridge.service` และ `sailfish_collector` **หยุดทำงานโดยตั้งใจ**
+  หลังเหตุการณ์ Supabase resource exhaustion — ห้าม start จนกว่าจะยืนยัน Supabase
+  กลับมาเสถียรและ retention/degraded-mode ใหม่พร้อมใช้งานจริง
 
 ## การเชื่อมต่อและความปลอดภัย
 
@@ -196,7 +342,11 @@ request body หรือ Authorization header; explicit log-redaction middlewar
 
 | Method | Endpoint | หน้าที่ |
 |---|---|---|
-| GET | `/health` | ตรวจว่า Backend ทำงาน |
+| GET | `/health` | ตรวจว่า Backend ทำงาน (ไม่ต้อง auth) |
+| GET | `/health/status` | สถานะ degraded mode: Supabase available/unavailable, Local PostgreSQL available, queue depth, dropped packet count, live-sync latency (ไม่ต้อง auth) |
+| GET | `/api/races/{raceCd}/track` | ดึง track ของทุกทีมในรอบจาก Local PostgreSQL รองรับ `resolution` (`raw`/`1s`/`2s`/`5s`/`10s`), `from_ms`/`to_ms`, `max_points` |
+| GET | `/api/races/{raceCd}/athletes/{teamCd}/track` | ดึง track ของนักกีฬาคนเดียว พารามิเตอร์เดียวกับด้านบน |
+| GET | `/api/races/{raceCd}/replay` | Multi-team replay แบบ downsample (default `resolution=5s`) |
 | GET | `/races/discover` | ค้นหาและบันทึกรายการแข่งขันทั้งหมดจาก SailFish โดยอ่านครบทุกหน้า |
 | POST | `/races/sync` | Sync metadata ของทุกรอบโดยไม่เริ่ม Collector |
 | GET | `/collectors` | ดู Collector ทั้งหมดในหน่วยความจำ |
@@ -259,8 +409,20 @@ Supabase ต้องเปิด extension `pg_cron` ก่อนรัน clea
 | `HISTORY_IMPORT_DELAY_MINUTES` | ค่าเดิมเพื่อ compatibility; การนำเข้าใหม่รอคำสั่ง Admin |
 | `HISTORY_IMPORT_RETRY_MINUTES` | เวลารอก่อนลอง import ใหม่ |
 | `HISTORY_SCHEDULER_INTERVAL_SECONDS` | รอบทำงานของ scheduler |
-| `RAW_RETENTION_DAYS` | จำนวนวันที่เก็บ raw payload |
+| `RAW_RETENTION_DAYS` | จำนวนวันที่เก็บ raw payload ใน Supabase `raw_messages` (ใช้เฉพาะตอน `SUPABASE_RAW_MESSAGES_ENABLED=true`) |
 | `WIND_FRESHNESS_SECONDS` | เวลาสูงสุดที่จับคู่ลมกับนักกีฬา |
+| `ARCHIVE_DATABASE_URL` | Connection string ของ Local PostgreSQL (`sailfish_archive_postgres`) — ใช้ทั้งสำหรับ cold archive เดิมและ telemetry pipeline ใหม่ |
+| `RAW_RUNTIME_CLEAR_AFTER_HOURS`, `ARCHIVE_AFTER_DAYS`, `ARCHIVE_SCHEDULER_INTERVAL_SECONDS` | ตั้งค่า `ArchiveManager` (cold-archive เดิม, ย้าย `athlete_readings`/`wind_readings` เก่าออกจาก Supabase) |
+| `LOCAL_DATABASE_URL` | Connection string แยกสำหรับ telemetry pipeline ใหม่ (ว่าง = ใช้ค่าเดียวกับ `ARCHIVE_DATABASE_URL`) |
+| `TELEMETRY_QUEUE_MAXSIZE` | ขนาดสูงสุดของ high-priority queue (default 20000) |
+| `TELEMETRY_LOW_PRIORITY_QUEUE_MAXSIZE` | ขนาดสูงสุดของ low-priority (raw frame) queue (default 5000) |
+| `TELEMETRY_BATCH_SIZE` | จำนวนแถวสูงสุดต่อ batch insert เข้า Local PostgreSQL (default 200) |
+| `TELEMETRY_FLUSH_INTERVAL_MS` | เวลาสูงสุดก่อน flush batch แม้ยังไม่ถึงขนาด (default 150ms) |
+| `LIVE_SYNC_INTERVAL_MS` | ความถี่ publish live state ไป Supabase (default 350ms) |
+| `LOCAL_TELEMETRY_RETENTION_DAYS` | อายุสูงสุดของ `telemetry_athlete_readings`/`telemetry_wind_readings` (default 30 วัน) |
+| `LOCAL_RAW_RETENTION_DAYS` | อายุสูงสุดของ `raw_frames` (default 14 วัน) |
+| `SUPABASE_RAW_MESSAGES_ENABLED` | เปิด/ปิดการ mirror raw frame ไป Supabase `raw_messages` เพิ่มเติม (default `false`) |
+| `SUPABASE_RETRY_MIN_SECONDS`, `SUPABASE_RETRY_MAX_SECONDS` | ช่วง exponential backoff สำหรับ retry เมื่อ Supabase ใช้งานไม่ได้ |
 
 ### Frontend: Vercel หรือ `frontend/.env.local`
 
@@ -300,6 +462,36 @@ tailscale serve status
 Docker ใช้ `network_mode: host`, Uvicorn bind ที่ `127.0.0.1:8000`
 และตั้ง `restart: unless-stopped` ส่วน Docker volume `sailfish_tokens`
 ถูกประกาศเตรียมไว้ แต่โค้ดปัจจุบันยังไม่ได้เขียน token ลง volume
+
+## การดูสถานะ/Log (Operational)
+
+คำสั่งปลอดภัยสำหรับตรวจสถานะ ไม่ทำให้ service restart:
+
+```bash
+# Backend
+docker compose -f backend/docker-compose.yml ps
+docker logs --tail 100 sailfish_collector
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/health/status   # degraded-mode detail
+
+# Hawkcast Bridge
+systemctl status hawkcast-bridge --no-pager
+journalctl -u hawkcast-bridge -f
+```
+
+### เมื่อ Supabase มีปัญหา (degraded/unavailable)
+
+1. **อย่า** สั่ง `docker restart sailfish_collector` หรือ `systemctl restart hawkcast-bridge`
+   ซ้ำ ๆ โดยหวังว่าจะแก้ปัญหา Supabase — Backend เวอร์ชันนี้ออกแบบให้เข้าสู่ degraded
+   mode เองแล้วไม่ crash ตอน startup แม้ Supabase จะไม่พร้อมใช้งาน (ดู "Degraded mode"
+   ด้านบน) การ restart ซ้ำไม่ช่วยและอาจทำให้เกิด restart loop เหมือนเหตุการณ์เดิม
+2. ตรวจ `/health/status` ก่อนเสมอเพื่อดูว่า Backend เห็น Supabase อย่างไร, Local
+   PostgreSQL พร้อมหรือไม่, queue depth และ dropped packet count เท่าไหร่
+3. Telemetry ยังถูกเก็บเข้า Local PostgreSQL ต่อได้ตามปกติแม้ Supabase ล่มทั้งหมด —
+   ไม่จำเป็นต้องหยุด Collector เพียงเพราะ Supabase มีปัญหา (แต่ถ้าตั้งใจหยุดไว้เพื่อเหตุผล
+   อื่นอยู่แล้ว ให้คงสถานะหยุดไว้)
+4. เมื่อ Supabase กลับมา ระบบ sync สถานะ active races และ live-state publish จะ retry
+   เองแบบ backoff โดยไม่ต้องแทรกแซง
 
 ## ติดตั้ง Frontend บน Vercel
 
@@ -347,4 +539,17 @@ pytest -q
 
 หากข้อมูลหายหรือ decoder ไม่รู้จัก payload ให้ใช้
 `sailfish-inspector-extension/` จับ log ใหม่ แล้วเพิ่ม fixture/test ก่อนแก้ decoder
+
+## แผนในอนาคต (PLANNED — ยังไม่ได้ implement)
+
+รายละเอียดเพิ่มเติมอยู่ใน `planned.md`
+
+- **Coach History / Offline Race Package** — แนวคิดเบื้องต้น: export ประวัติรอบที่จบแล้ว
+  จาก Local PostgreSQL เป็นแพ็กเกจ, โค้ชได้รับ scoped credential/key ที่จำกัดสิทธิ์เฉพาะ
+  รอบที่ได้รับอนุญาต, ดาวน์โหลดแล้ว import เข้า browser local storage/IndexedDB/OPFS
+  เพื่อดู replay โดยไม่ต้องพึ่งการเก็บ telemetry นับล้านแถวใน Supabase — **ยังไม่มีโค้ด
+  ส่วนนี้ในระบบ**, เป็นทิศทางที่วางไว้เท่านั้น
+- Supabase capacity/resource cleanup หลังเหตุการณ์ resource exhaustion — ยังไม่เสร็จ
+  ต้องทำก่อนจะกลับมาเปิด `sailfish_collector` และ `hawkcast-bridge` แบบถาวร
+
 Production

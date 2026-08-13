@@ -341,3 +341,21 @@ SAILFISH_SNAPSHOT_FALLBACK_SECONDS=1
 - หาก SailFish จำกัดจำนวน WebSocket ต่อ token ต้องจัด connection strategy ใหม่
 - Snapshot fallback อาจไม่มี Race Control event และ raw binary ครบทั้งหมด
 - การเปลี่ยน protocol ฝั่ง SailFish ต้องมี alert และ fixture เพื่อค้นพบเร็ว
+
+## แผนถัดไป: Coach History / Offline Race Package (PLANNED — ยังไม่ implement)
+
+อัปเดต: 2026-08-13 หลังการ refactor telemetry pipeline ไป Local-PostgreSQL-first
+(ดู README.md ส่วน "Common Telemetry Pipeline")
+
+แนวคิดเบื้องต้น ยังไม่ได้ออกแบบละเอียดหรือเขียนโค้ด:
+
+- Export ประวัติรอบที่จบแล้วจาก Local PostgreSQL (`telemetry_athlete_readings`,
+  `telemetry_wind_readings`) เป็นแพ็กเกจไฟล์
+- โค้ชได้รับ scoped application credential/key ที่จำกัดสิทธิ์เฉพาะรอบที่ได้รับอนุญาต
+- โค้ชดาวน์โหลดเฉพาะรอบที่มีสิทธิ์ ไม่ใช่ทั้งฐานข้อมูล
+- แพ็กเกจ import เข้า browser local storage / IndexedDB / OPFS เพื่อดู replay แบบ
+  offline โดยไม่ต้องพึ่ง Supabase เก็บ telemetry นับล้านแถว
+- เป้าหมาย: replay/history ไม่ควรบังคับให้ Supabase ต้องเก็บข้อมูลละเอียดระดับ packet
+
+สถานะ: **แนวคิดเท่านั้น ยังไม่มีการออกแบบ schema, API, หรือ auth model ใด ๆ**
+ไม่ควรเริ่ม implement จนกว่าจะมีการออกแบบและ review แยกต่างหาก
