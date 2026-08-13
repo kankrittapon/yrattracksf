@@ -193,7 +193,6 @@ active) ไม่ใช่ history — หลักการเดียวก�
 | `oldgs/` | งาน Google Apps Script เดิม ไม่ใช่ส่วนของระบบใหม่ และไม่ได้ commit ใน repository |
 | Google Apps Script URL เดิม | ไม่อยู่ใน data flow ใหม่ |
 | Cloudflare Tunnel | ไม่ใช้เชื่อม Vercel กับ Backend |
-| Tailscale Funnel | ไม่ใช้ เพราะจะเปิด Backend สู่อินเทอร์เน็ต |
 | `device_cd` เป็นรหัสนักกีฬา | ไม่ใช้เป็นตัวระบุคน เพราะอุปกรณ์หนึ่งชิ้นอาจผูกกับหลายทีม |
 | Raw payload บน Frontend | ไม่เปิดให้สมาชิกหรือบุคคลทั่วไปอ่าน |
 
@@ -475,13 +474,69 @@ Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
 - Frontend ใช้เฉพาะ publishable/anon key
 - หน้า Public ใช้ Security Definer RPC ที่คืนข้อมูลแบบตัดพิกัดและข้อมูลลับแล้ว
 
-### Tailscale
+### Tailscale Funnel (production proxy path)
 
-- ใช้เฉพาะเส้นทางควบคุม Backend
-- Browser ของ Admin ต้องอยู่ใน Tailnet
-- Tailscale Serve proxy HTTPS ไป `127.0.0.1:8000`
+- Production frontend (Vercel) เรียก Backend ผ่าน **Tailscale Funnel**:
+  `Browser → Vercel → https://ai-brain.tail7e6889.ts.net → tailscaled → 127.0.0.1:8000 (uvicorn)`
+- ตรวจสอบด้วย `tailscale serve status` บน `ai-brain`
+- Backend bind เฉพาะ `127.0.0.1:8000` — เข้าถึงจากนอกเครื่องได้ทางเดียวคือผ่าน Funnel
+- uvicorn รันด้วย `--proxy-headers` (ดู `backend/Dockerfile`) ซึ่งค่า default ของ
+  `forwarded_allow_ips` คือ `127.0.0.1` เท่านั้น — trust `X-Forwarded-For` ก็ต่อเมื่อ
+  connection ต้นทางมาจาก loopback (คือ tailscaled เอง) จึงไม่ได้เปิดให้ client
+  ปลอมค่า header นี้ได้จากภายนอก
+- **สำคัญ**: ยืนยันแล้ว (ผ่าน debug endpoint ชั่วคราวระหว่างตรวจสอบ) ว่า Tailscale
+  Funnel **ไม่ได้ forward IP จริงของ browser ปลายทาง** มาให้ — ค่าที่ backend เห็นใน
+  `request.client.host`/`X-Forwarded-For` เป็น tailnet address ของ hop ที่ proxy
+  connection เข้ามา ซึ่ง**ผู้ใช้หลายคนจากภายนอก tailnet อาจเห็นเป็นค่าเดียวกันได้**
+  ดังนั้น IP address จึงใช้แยกตัวตนผู้ใช้จริงไม่ได้ (ดูหัวข้อ Rate limiting ด้านล่าง)
+- Browser ของ Admin ไม่จำเป็นต้องอยู่ใน Tailnet อีกต่อไปสำหรับ endpoint ทั่วไป —
+  เฉพาะ ARM/STOP/Override ที่ยังบังคับ `require_tailnet_source` (แหล่งที่มาต้องอยู่ใน
+  CGNAT range `100.64.0.0/10`)
 - URL ของ Backend ถูกใส่ใน `NEXT_PUBLIC_CONTROL_API_URL`
-- ไม่ใช้ Funnel
+
+### Rate limiting
+
+- Rate limiter (`backend/app/security.py:SimpleRateLimiter`) เดิม key ด้วย
+  `request.client.host` เพียงอย่างเดียว — เมื่อรวมกับพฤติกรรมของ Funnel ข้างต้น
+  ทำให้ผู้ใช้ production **ทุกคนแชร์ bucket เดียวกัน** และโดน `429 Too Many Requests`
+  แม้ใช้งาน dashboard ตามปกติ (root cause ของ regression ที่พบวันที่ 2026-08-13)
+- แก้โดยเปลี่ยนไป key ด้วย **Firebase UID ที่ผ่านการ verify แล้ว** สำหรับทุก endpoint
+  ที่ต้อง login (`Principal.user_id` จาก `require_firebase_user`/`_admin`/
+  `require_race_access` — ไม่ใช่ header ที่ client ส่งมาเอง) ผ่าน
+  `make_uid_rate_limit_dependency(...)` ซึ่งใช้ FastAPI dependency caching
+  ต่อจาก auth dependency ที่ endpoint มีอยู่แล้ว จึงไม่ verify token ซ้ำสอง
+- IP-based limiting (`public_rate_limit`) ยังเก็บไว้เฉพาะ endpoint สาธารณะที่ไม่ login
+  (`/public/archive/athlete-history`) เป็นแค่ตัวกันโจมตีหยาบๆ ไม่ใช่การรับประกัน
+  fairness ต่อผู้ใช้ — ตามเหตุผลข้างต้นเรื่อง Funnel ไม่ forward IP จริง
+- ระดับ limit (ต่อ UID, sliding window 60 วินาที):
+  - `authenticated_read_rate_limit` (120 req/min) — endpoint อ่านข้อมูล
+    dashboard ทั้งหมด (`/api/races`, `/api/matches`, `/collectors`,
+    `/history-imports`, track/replay/wind-track ฯลฯ) รองรับ initial load
+    (4 request พร้อมกัน) และ polling หลายจุดพร้อมกันสบายๆ
+  - `control_rate_limit` (60 req/min) — endpoint ที่มีผลข้างเคียง (sync,
+    visibility, admin permissions/role, ARM/STOP/override, history retry)
+  - `discover_rate_limit` (6 req/min) — เฉพาะ `/races/discover` เพราะยิง
+    SailFish API จริงทุกครั้งที่เรียก ราคาแพงกว่า endpoint อื่นมาก
+  - `public_rate_limit` (20 req/min, IP-based) — endpoint สาธารณะที่ไม่ login
+- Frontend polling ที่มีอยู่แล้ว (`useVisibleInterval`, 3–10 วินาทีต่อจุด,
+  pause เมื่อ tab ไม่ visible) ตรวจสอบแล้วว่าไม่มี retry-on-429 หรือ request
+  storm — ทุก request ใน `loadWorkspaceData()` มี `.catch()` แยกต่อ request
+  อยู่แล้ว และ `discoverMatches()` ทำงานเฉพาะตอนกดปุ่มเท่านั้น ไม่มี auto-fire
+  จึงไม่ต้องแก้ฝั่ง frontend
+
+### แก้ปัญหา HTTP 429 (Troubleshooting)
+
+1. เช็คว่า error เกิดกับ endpoint กลุ่มไหน (read/control/discover/public) —
+   แต่ละกลุ่มมี budget แยกกันตามหัวข้อ Rate limiting ด้านบน
+2. ถ้าเป็นผู้ใช้คนเดียวโดนจริง (ไม่ใช่แชร์ bucket กับคนอื่น) แปลว่า client
+   น่าจะยิง request ถี่ผิดปกติ (เช่น เปิดหลาย tab, effect loop) — ตรวจ Network
+   tab ของ browser หรือ log ของ `useVisibleInterval` call site ที่เกี่ยวข้อง
+3. `/races/discover` มี budget แคบสุด (6/min) เพราะยิง SailFish จริง — ปุ่ม
+   Discover ไม่ควรถูกกดซ้ำถี่ๆ โดยตั้งใจ
+4. เช็ค log backend (`docker logs sailfish_collector`) ว่ามี traceback หรือ
+   `RestartCount` เพิ่มขึ้นหรือไม่ — ถ้ามีคือปัญหาอื่นนอกเหนือ rate limit
+5. ห้ามแก้ปัญหาด้วยการปิด rate limiting ทั้งหมดหรือเพิ่ม limit แบบไม่จำกัด —
+   ให้หาสาเหตุก่อนเสมอ (ดู root-cause ด้านบนเป็นตัวอย่าง)
 
 ### Secrets
 

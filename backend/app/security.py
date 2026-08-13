@@ -1,4 +1,5 @@
 import ipaddress
+from collections.abc import Callable
 from functools import lru_cache
 from time import monotonic
 
@@ -107,13 +108,42 @@ async def require_tailnet_source(request: Request) -> None:
 
 
 class SimpleRateLimiter:
-    def __init__(self, limit: int = 30, window_seconds: int = 60) -> None:
+    """In-memory sliding-window limiter, keyed by `key_func(request)`.
+
+    Production traffic all arrives through Tailscale Funnel -> this
+    process's loopback listener. Verified live (2026-08-13) via a temporary
+    /health/_debug_proxy_headers probe: uvicorn runs with --proxy-headers,
+    whose default forwarded_allow_ips is "127.0.0.1" - since Funnel's local
+    tailscaled always connects over loopback, uvicorn trusts and rewrites
+    request.client.host from X-Forwarded-For for every external request.
+    That address is NOT the origin browser's IP and is NOT reliably
+    per-user: Funnel does not preserve/forward the original public client
+    IP to the tailnet hop, so distinct external users can and did collapse
+    onto the same address (this was the actual root cause of the 429
+    regression - every production user shared one global bucket). IP is
+    therefore only trustworthy as a coarse anonymous-abuse signal, never as
+    a per-user identity. Authenticated endpoints must key by the verified
+    Firebase UID (Principal.user_id, obtained from an already-verified
+    Depends chain - never a client-supplied header) instead.
+    """
+
+    def __init__(
+        self,
+        limit: int = 30,
+        window_seconds: int = 60,
+        key_func: Callable[[Request], str] | None = None,
+    ) -> None:
         self.limit = limit
         self.window_seconds = window_seconds
+        self._key_func = key_func or self._default_key
         self._requests: dict[str, list[float]] = {}
 
+    @staticmethod
+    def _default_key(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
     async def __call__(self, request: Request) -> None:
-        key = request.client.host if request.client else "unknown"
+        key = self._key_func(request)
         now = monotonic()
         recent = [item for item in self._requests.get(key, []) if now - item < self.window_seconds]
         if len(recent) >= self.limit:
@@ -128,7 +158,44 @@ class SimpleRateLimiter:
             }
 
 
-control_rate_limit = SimpleRateLimiter()
+def _uid_key(request: Request) -> str:
+    # Set by require_uid_rate_limit_key below, from an already-verified
+    # Principal - never read directly off a client-supplied header.
+    uid = getattr(request.state, "rate_limit_uid", None)
+    return f"uid:{uid}" if uid else f"ip:{_peer_address(request) or 'unknown'}"
+
+
+def make_uid_rate_limit_dependency(auth_dependency):
+    """Build a dependency that stashes the verified Principal's uid on
+    request.state so a SimpleRateLimiter(key_func=_uid_key) declared on the
+    same route can key by it. Relies on FastAPI caching identical Depends()
+    callables per-request, so this does not trigger a second token
+    verification when the route also depends on auth_dependency directly.
+    """
+
+    async def _stash_uid(request: Request, principal: Principal = Depends(auth_dependency)) -> None:
+        request.state.rate_limit_uid = principal.user_id
+
+    return _stash_uid
+
+
+# Read-heavy dashboard endpoints (races/matches/collectors/history-imports/
+# auth-me), keyed per verified Firebase UID: generous enough that normal
+# polling (multiple useVisibleInterval loops at 3-10s) never trips it for a
+# single user, but still bounds a single account's request rate.
+authenticated_read_rate_limit = SimpleRateLimiter(limit=120, window_seconds=60, key_func=_uid_key)
+
+# Mutating/control endpoints (arm/stop/sync/visibility/admin), keyed per
+# verified Firebase UID: tighter than reads since these have side effects.
+control_rate_limit = SimpleRateLimiter(limit=60, window_seconds=60, key_func=_uid_key)
+
+# /races/discover specifically: each call makes an expensive outbound
+# SailFish API request, so it gets its own strict per-UID budget separate
+# from ordinary control actions.
+discover_rate_limit = SimpleRateLimiter(limit=6, window_seconds=60, key_func=_uid_key)
+
 # Stricter and unauthenticated: protects the archive Postgres pool
-# (max_size=4) from being exhausted by anonymous public traffic.
-public_rate_limit = SimpleRateLimiter(limit=20, window_seconds=60)
+# (max_size=4) from being exhausted by anonymous public traffic. IP-keyed
+# only because there is no verified identity available here - per the
+# caveat above, this is a coarse abuse guard, not a per-user guarantee.
+public_rate_limit = SimpleRateLimiter(limit=20, window_seconds=60, key_func=lambda r: _peer_address(r) or "unknown")

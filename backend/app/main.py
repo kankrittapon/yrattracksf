@@ -39,7 +39,22 @@ from .schemas import (
     RaceSyncRequest,
     SetUserRoleRequest,
 )
-from .security import control_rate_limit, public_rate_limit, require_tailnet_source
+from .security import (
+    authenticated_read_rate_limit,
+    control_rate_limit,
+    discover_rate_limit,
+    make_uid_rate_limit_dependency,
+    public_rate_limit,
+    require_tailnet_source,
+)
+
+# Rate-limit key stash dependencies: each wraps the SAME auth callable the
+# route already depends on directly, so FastAPI's per-request dependency
+# caching means the Firebase token is verified once, not twice - see
+# make_uid_rate_limit_dependency's docstring in security.py.
+admin_uid_stash = make_uid_rate_limit_dependency(require_firebase_admin)
+user_uid_stash = make_uid_rate_limit_dependency(require_firebase_user)
+race_access_uid_stash = make_uid_rate_limit_dependency(require_race_access)
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level)
@@ -386,7 +401,7 @@ async def get_me(principal: Principal = Depends(require_firebase_user)) -> dict[
     return {"uid": principal.user_id, "email": principal.email, "role": principal.role}
 
 
-@app.get("/races/discover", dependencies=[Depends(control_rate_limit)])
+@app.get("/races/discover", dependencies=[Depends(admin_uid_stash), Depends(discover_rate_limit)])
 async def discover_races(principal: Principal = Depends(require_firebase_admin)):
     matches = await app.state.sailfish.discover_races()
     await _persist_matches(app.state.local_repository, matches)
@@ -396,7 +411,7 @@ async def discover_races(principal: Principal = Depends(require_firebase_admin))
     return {"items": matches, "total": len(matches)}
 
 
-@app.post("/races/sync", dependencies=[Depends(control_rate_limit)])
+@app.post("/races/sync", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def sync_races(body: RaceSyncRequest, principal: Principal = Depends(require_firebase_admin)):
     races = await app.state.sailfish.sync_races(body.match_cd)
     source_by_cd = {str(race.get("raceCd")): race for race in races if race.get("raceCd")}
@@ -483,7 +498,7 @@ async def _public_archived_race(race_cd: str) -> dict[str, Any] | None:
     return race
 
 
-@app.get("/archive/athlete-history", dependencies=[Depends(control_rate_limit)])
+@app.get("/archive/athlete-history", dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)])
 async def archive_athlete_history(
     race_cd: str, team_cd: str, principal: Principal = Depends(require_firebase_admin)
 ):
@@ -530,7 +545,7 @@ def _validate_resolution(resolution: str) -> str:
     return resolution
 
 
-@app.get("/api/races/{race_cd}/track", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}/track", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def race_track(
     race_cd: str,
     from_ms: int | None = None,
@@ -557,7 +572,7 @@ async def race_track(
     return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}
 
 
-@app.get("/api/races/{race_cd}/athletes/{team_cd}/track", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}/athletes/{team_cd}/track", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def athlete_track(
     race_cd: str,
     team_cd: str,
@@ -579,7 +594,7 @@ async def athlete_track(
     return {"race_cd": race_cd, "team_cd": team_cd, "resolution": resolution, "count": len(points), "points": points}
 
 
-@app.get("/api/races/{race_cd}/replay", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}/replay", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def race_replay(
     race_cd: str,
     from_ms: int | None = None,
@@ -598,7 +613,7 @@ async def race_replay(
     return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}
 
 
-@app.get("/api/races/{race_cd}/wind-track", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}/wind-track", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def race_wind_track(
     race_cd: str,
     wind_instrument_cd: str | None = None,
@@ -643,7 +658,7 @@ async def _authorized_race_cds(principal: Principal) -> set[str] | None:
     return {race_cd for race_cd, allowed in granted.items() if allowed}
 
 
-@app.get("/api/matches", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/matches", dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)])
 async def list_matches(principal: Principal = Depends(require_firebase_admin)) -> dict[str, Any]:
     """Match listing is currently admin-only (coaches browse by authorized
     race, not by match) - see /api/races for the coach-scoped listing."""
@@ -651,7 +666,7 @@ async def list_matches(principal: Principal = Depends(require_firebase_admin)) -
     return {"items": matches, "total": len(matches)}
 
 
-@app.get("/api/races", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races", dependencies=[Depends(user_uid_stash), Depends(authenticated_read_rate_limit)])
 async def list_races(
     status: str | None = None,
     match_cd: str | None = None,
@@ -712,7 +727,7 @@ async def _attach_match_and_class(races: list[dict[str, Any]]) -> None:
         race["race_class"] = classes_by_cd.get(race.get("level_cd"))
 
 
-@app.get("/api/races/{race_cd}", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def get_race(race_cd: str, principal: Principal = Depends(require_race_access)) -> dict[str, Any]:
     rows = await app.state.local_repository.select("races", filters={"race_cd": f"eq.{race_cd}"}, limit=1)
     if not rows:
@@ -720,13 +735,13 @@ async def get_race(race_cd: str, principal: Principal = Depends(require_race_acc
     return rows[0]
 
 
-@app.get("/api/races/{race_cd}/teams", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}/teams", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def list_race_teams(race_cd: str, principal: Principal = Depends(require_race_access)) -> dict[str, Any]:
     teams = await app.state.local_repository.select("teams", filters={"race_cd": f"eq.{race_cd}"}, limit=500)
     return {"race_cd": race_cd, "items": teams, "total": len(teams)}
 
 
-@app.get("/api/races/{race_cd}/devices", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/races/{race_cd}/devices", dependencies=[Depends(race_access_uid_stash), Depends(authenticated_read_rate_limit)])
 async def list_race_devices(race_cd: str, principal: Principal = Depends(require_race_access)) -> dict[str, Any]:
     devices = await app.state.local_repository.select("devices", filters={"race_cd": f"eq.{race_cd}"}, limit=500)
     return {"race_cd": race_cd, "items": devices, "total": len(devices)}
@@ -735,7 +750,7 @@ async def list_race_devices(race_cd: str, principal: Principal = Depends(require
 # -- PHASE 23: Firebase permissions administration (admin-only, Admin SDK only -
 # clients never get direct RTDB write access, see firebase/database.rules.json) --
 
-@app.get("/api/admin/users/{uid}/race-permissions", dependencies=[Depends(control_rate_limit)])
+@app.get("/api/admin/users/{uid}/race-permissions", dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)])
 async def get_user_race_permissions(uid: str, principal: Principal = Depends(require_firebase_admin)) -> dict[str, Any]:
     from .firebase_auth import _list_race_permissions_sync
     state = app.state.firebase
@@ -743,7 +758,7 @@ async def get_user_race_permissions(uid: str, principal: Principal = Depends(req
     return {"uid": uid, "race_cds": sorted(race_cd for race_cd, allowed in granted.items() if allowed)}
 
 
-@app.post("/api/admin/users/{uid}/race-permissions/{race_cd}", dependencies=[Depends(control_rate_limit)])
+@app.post("/api/admin/users/{uid}/race-permissions/{race_cd}", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def grant_user_race_permission(
     uid: str, race_cd: str, principal: Principal = Depends(require_firebase_admin),
 ) -> dict[str, Any]:
@@ -754,7 +769,7 @@ async def grant_user_race_permission(
     return {"uid": uid, "race_cd": race_cd, "granted": True}
 
 
-@app.delete("/api/admin/users/{uid}/race-permissions/{race_cd}", dependencies=[Depends(control_rate_limit)])
+@app.delete("/api/admin/users/{uid}/race-permissions/{race_cd}", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def revoke_user_race_permission(
     uid: str, race_cd: str, principal: Principal = Depends(require_firebase_admin),
 ) -> dict[str, Any]:
@@ -765,7 +780,7 @@ async def revoke_user_race_permission(
     return {"uid": uid, "race_cd": race_cd, "granted": False}
 
 
-@app.post("/api/admin/users/{uid}/role", dependencies=[Depends(control_rate_limit)])
+@app.post("/api/admin/users/{uid}/role", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def set_user_role(
     uid: str, body: SetUserRoleRequest, principal: Principal = Depends(require_firebase_admin),
 ) -> dict[str, Any]:
@@ -776,7 +791,7 @@ async def set_user_role(
     return {"uid": uid, "role": body.role}
 
 
-@app.get("/history-imports", dependencies=[Depends(control_rate_limit)])
+@app.get("/history-imports", dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)])
 async def list_history_imports(principal: Principal = Depends(require_firebase_admin)):
     return {
         "items": await app.state.local_repository.select(
@@ -785,7 +800,7 @@ async def list_history_imports(principal: Principal = Depends(require_firebase_a
     }
 
 
-@app.get("/history-imports/{race_cd}", dependencies=[Depends(control_rate_limit)])
+@app.get("/history-imports/{race_cd}", dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)])
 async def get_history_import(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
     rows = await app.state.local_repository.select(
         "history_imports", filters={"race_cd": f"eq.{race_cd}"}, limit=1
@@ -795,7 +810,7 @@ async def get_history_import(race_cd: str, principal: Principal = Depends(requir
     return rows[0]
 
 
-@app.post("/history-imports/{race_cd}/retry", dependencies=[Depends(control_rate_limit)])
+@app.post("/history-imports/{race_cd}/retry", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def retry_history_import(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
     races = await app.state.local_repository.select(
         "races", columns="race_cd,sailfish_status", filters={"race_cd": f"eq.{race_cd}"}, limit=1
@@ -809,7 +824,7 @@ async def retry_history_import(race_cd: str, principal: Principal = Depends(requ
     return {"race_cd": race_cd, "status": "pending"}
 
 
-@app.post("/history-imports/batch", dependencies=[Depends(control_rate_limit)])
+@app.post("/history-imports/batch", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def batch_history_import(
     body: HistoryBatchRequest,
     principal: Principal = Depends(require_firebase_admin),
@@ -842,7 +857,7 @@ async def batch_history_import(
     return {"accepted": accepted, "skipped": skipped}
 
 
-@app.post("/matches/{match_cd}/visibility", dependencies=[Depends(control_rate_limit)])
+@app.post("/matches/{match_cd}/visibility", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def set_match_visibility(
     match_cd: str,
     body: MatchVisibilityRequest,
@@ -863,7 +878,7 @@ async def set_match_visibility(
     return {"match_cd": match_cd, "is_public": body.is_public}
 
 
-@app.post("/matches/{match_cd}/public-scope", dependencies=[Depends(control_rate_limit)])
+@app.post("/matches/{match_cd}/public-scope", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def set_match_public_scope(
     match_cd: str,
     body: MatchVisibilityScopeRequest,
@@ -925,7 +940,7 @@ async def set_match_public_scope(
     }
 
 
-@app.post("/race-classes/{level_cd}/visibility", dependencies=[Depends(control_rate_limit)])
+@app.post("/race-classes/{level_cd}/visibility", dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)])
 async def set_race_class_visibility(
     level_cd: str,
     body: RaceClassVisibilityRequest,
@@ -953,7 +968,7 @@ async def set_race_class_visibility(
 @app.get(
     "/collectors",
     response_model=list[CollectorStatus],
-    dependencies=[Depends(control_rate_limit)],
+    dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)],
 )
 async def list_collectors(principal: Principal = Depends(require_firebase_admin)):
     return [collector.status for collector in app.state.collectors.collectors.values()]
@@ -962,7 +977,7 @@ async def list_collectors(principal: Principal = Depends(require_firebase_admin)
 @app.get(
     "/collectors/{race_cd}",
     response_model=CollectorStatus,
-    dependencies=[Depends(control_rate_limit)],
+    dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)],
 )
 async def get_collector(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
@@ -974,7 +989,7 @@ async def get_collector(race_cd: str, principal: Principal = Depends(require_fir
 @app.post(
     "/collectors/{race_cd}/arm",
     response_model=CollectorStatus,
-    dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
 async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_firebase_admin)):
     return await _arm_race(race_cd, principal.user_id, body.reason)
@@ -983,7 +998,7 @@ async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = D
 @app.post(
     "/collectors/{race_cd}/start-override",
     response_model=CollectorStatus,
-    dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
 async def start_override(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
@@ -996,7 +1011,7 @@ async def start_override(race_cd: str, body: OverrideRequest, principal: Princip
 @app.post(
     "/collectors/{race_cd}/stop",
     response_model=CollectorStatus,
-    dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
 async def stop_collector(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
@@ -1012,7 +1027,7 @@ async def stop_collector(race_cd: str, body: OverrideRequest, principal: Princip
 @app.post(
     "/collectors/{race_cd}/retry",
     response_model=CollectorStatus,
-    dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
 async def retry_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.get_or_create(race_cd)
@@ -1026,7 +1041,7 @@ async def retry_collector(race_cd: str, body: ArmRequest, principal: Principal =
     return await collector.arm()
 
 
-@app.get("/diagnostics/{race_cd}", dependencies=[Depends(control_rate_limit)])
+@app.get("/diagnostics/{race_cd}", dependencies=[Depends(admin_uid_stash), Depends(authenticated_read_rate_limit)])
 async def diagnostics(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
     return {
