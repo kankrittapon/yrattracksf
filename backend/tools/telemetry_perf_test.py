@@ -194,13 +194,13 @@ async def run_outage_recovery_scenario(devices: int = 20, hz: float = 2.0) -> di
         await asyncio.sleep(interval)
 
     local_rows_during_outage = await pipeline.local_db.fetch_track(race_cd, max_points=100_000)
-    pending_keys_during_outage = len(live_sync._pending)
+    pending_keys_during_outage = len(live_sync._pending_athlete)
     degraded_during_outage = live_sync.metrics.degraded
 
     # Recovery.
     repository.unavailable = False
     live_sync._next_retry_at = 0
-    last_values_before_recovery = {k: v["captured_at_ms"] for k, v in live_sync._pending.items()}
+    last_values_before_recovery = {k: v["captured_at_ms"] for k, v in live_sync._pending_athlete.items()}
     await asyncio.sleep(settings.live_sync_interval_ms / 1000 + 0.1)
 
     published_batch_count_after_recovery = len(repository.published_batches)

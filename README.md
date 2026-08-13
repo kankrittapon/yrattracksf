@@ -226,10 +226,27 @@ Flush เมื่อถึงอย่างใดอย่างหนึ่�
 
 ### Live-state coalescing ไป Supabase
 
-- `LiveStateAggregator` เก็บค่าล่าสุดต่อ `(race_cd, team_cd)` ในหน่วยความจำ ไม่ใช่คิว
+- `LiveStateAggregator` เก็บค่าล่าสุดต่อ `(race_cd, team_cd)` **และ** `(race_cd,
+  wind_instrument_cd)` ในหน่วยความจำ ไม่ใช่คิว — publish ทั้งนักกีฬาและลม
 - Publish ทุก `LIVE_SYNC_INTERVAL_MS` (default 350ms) โดยส่งเฉพาะค่าล่าสุดต่อคีย์ —
   ถ้ามี 10 packet มาระหว่าง publish รอบเดียว ส่งไป Supabase แค่ 1 แถวต่อคน ไม่ใช่ 10
-- ตาราง `live_athlete_state` จึงมีจำนวนแถวคงที่ตามจำนวนนักกีฬา ไม่โตตามเวลา
+- ตาราง `live_athlete_state` และ `live_wind_state` จึงมีจำนวนแถวคงที่ตามจำนวนนักกีฬา/
+  ทุ่นลม ไม่โตตามเวลา
+
+**สำคัญ — ต้องรัน Supabase migration ก่อนใช้งานจริง:** schema เดิมของ
+`live_athlete_state`/`live_wind_state` (จาก `202607280001_initial_schema.sql`)
+มีคอลัมน์ `reading_id` เป็น `NOT NULL` foreign key ไปที่ `athlete_readings.id`/
+`wind_readings.id` — เดิมตารางนี้ถูกเติมด้วย Postgres trigger ตอน insert เข้า
+`athlete_readings`/`wind_readings` ไม่ใช่จาก application code เมื่อ pipeline ใหม่
+เลิกเขียน `athlete_readings`/`wind_readings` ใน Supabase ไปแล้ว การ upsert ของ
+`LiveStateAggregator` จึงไม่มีค่า `reading_id` ที่ถูกต้องจะใส่ และจะ fail ด้วย
+constraint violation ทุกครั้งที่ Supabase พร้อมใช้งาน — bug นี้ไม่ถูกจับได้ตอน
+เขียนโค้ดครั้งแรกเพราะ Supabase ล่มอยู่ตลอด session นั้น (ทดสอบผ่านแค่ fake
+repository) ตรวจพบและแก้ระหว่าง production validation session ถัดมา แก้โดย
+migration `supabase/migrations/202608130001_live_state_decouple_from_readings.sql`
+(ทำ `reading_id` เป็น nullable และลบ FK) **ต้องรัน migration นี้กับ Supabase จริง
+ก่อนที่ live-state sync จะทำงานได้เมื่อ Supabase กลับมาใช้งานได้** — ยังไม่เคย
+ทดสอบกับ Supabase จริงเพราะ Supabase ยังไม่กลับมาใช้งานได้ตลอดช่วงพัฒนานี้
 
 ### Degraded mode เมื่อ Supabase มีปัญหา
 
@@ -268,6 +285,18 @@ Supabase จริงเพิ่มเข้ามา
   `RAW_RUNTIME_CLEAR_AFTER_HOURS` และ `ARCHIVE_AFTER_DAYS` ตามเดิมผ่าน `ArchiveManager`
   ซึ่งเป็นคนละระบบกับ retention ของ Local-first pipeline ข้างบน
 
+### ช่องว่างความเข้ากันได้กับ Frontend ที่พบระหว่าง validation (ยังไม่แก้)
+
+`frontend/src/components/race-dashboard.tsx` สำหรับรอบที่ **ยังไม่ archived**
+(`race.archived_at` เป็น false) query ตาราง Supabase `athlete_readings` โดยตรง
+เพื่อแสดง replay ย้อนหลังและ export CSV — ตารางนี้ **ไม่มีการเขียนข้อมูลใหม่เข้าไป
+อีกต่อไป** เพราะ pipeline ใหม่เขียนเข้า Local PostgreSQL (`telemetry_athlete_readings`)
+แทน ผลคือ: รอบที่เก็บข้อมูลด้วย pipeline ใหม่จะ**แสดงผลย้อนหลังว่างเปล่า**ในหน้านี้
+จนกว่า Frontend จะถูกแก้ให้เรียก `/api/races/{race_cd}/track` แทน — เป็นงานที่
+**ยังไม่ได้ทำ** เพราะ session นี้ระบุห้ามแก้/deploy Frontend โดยไม่จำเป็น
+`live_athlete_state`/`live_wind_state` (สถานะสด, real-time subscription) ยังใช้งานได้
+ปกติเพราะเป็นคนละ code path (ดูหัวข้อ Live-state coalescing ด้านบน)
+
 ## Hawkcast Integration
 
 ```text
@@ -291,6 +320,15 @@ Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
   SailFish collector) พร้อม header `HAWKCAST_YRAT_TOKEN`
 - **ห้าม publish ค่า token จริง** ของ `HAWKCAST_INTERNAL_TOKEN` / `HAWKCAST_YRAT_TOKEN`
   ที่ไหนก็ตาม — ตรวจด้วย `hmac.compare_digest` ฝั่ง backend (`backend/app/hawkcast.py`)
+- **พบระหว่าง validation:** ตัว Bridge เอง (`hawkcast-bridge-v2.1/hawkcast_bridge.py`)
+  อ่าน token จาก `HAWKCAST_BRIDGE_TOKEN` (ใช้ตรวจ request จาก Extension เข้า Bridge —
+  คนละตัวกับ `HAWKCAST_YRAT_TOKEN` ที่ Bridge ใช้ยิงเข้า Backend) แต่ตัวแปรนี้ **ไม่มีอยู่**
+  ใน `/etc/systemd/system/hawkcast-bridge.service` เลย มีเพียงบรรทัด `Environment=`
+  ที่ผิดรูป (ค่า bare token ไม่มี `KEY=` นำหน้า ซึ่งน่าจะเป็นบรรทัดนี้ที่หลุดคำนำหน้าไป
+  แต่ไม่สามารถยืนยันได้ 100%) เพราะโค้ดอ่าน `os.getenv("HAWKCAST_BRIDGE_TOKEN", "")` และ
+  ตรวจแบบ `if TOKEN and received != TOKEN` — เมื่อไม่ได้ตั้งค่า `TOKEN` จะเป็นค่าว่าง
+  และ**การตรวจ token ที่ endpoint ของ Bridge เองจะถูกข้ามไปโดยสิ้นเชิง** (accept ทุก
+  request แม้ไม่มี token ถูกต้อง) — ต้องแก้ก่อนเปิด `hawkcast-bridge` จริง
 - Reading จาก Hawkcast ถูก normalize แล้วเข้า pipeline เดียวกับ SailFish
   (`pipeline.ingest_athlete(...)`, มีคอลัมน์ `source="hawkcast"`) — metadata
   (`matches`/`races`/`teams`/`devices`) ยัง upsert ตรงไป Supabase เหมือนเดิมเพราะเป็น
@@ -493,6 +531,30 @@ journalctl -u hawkcast-bridge -f
 4. เมื่อ Supabase กลับมา ระบบ sync สถานะ active races และ live-state publish จะ retry
    เองแบบ backoff โดยไม่ต้องแทรกแซง
 
+### ลำดับการเปิดระบบแบบควบคุม (Staged Production Startup)
+
+**Stage 0 — Local Postgres:** `sailfish_archive_postgres` ต้อง `Up` ก่อนเสมอ
+(`docker ps --filter name=sailfish_archive_postgres`)
+
+**Stage 1 — Backend เท่านั้น, Hawkcast ปิด:**
+```bash
+cd backend && docker compose up -d --force-recreate sailfish-collector
+```
+สังเกตอย่างน้อย 15 นาที: `docker inspect sailfish_collector --format 'RestartCount: {{.RestartCount}}'`
+ต้องเป็น 0 ตลอด, `/health/status` queue depth ต้องไม่ค่อย ๆ เพิ่มขึ้นเรื่อย ๆ,
+`local_db.write_errors` ต้องเป็น 0 **หยุดทันทีถ้า** RestartCount เพิ่ม, queue depth
+โตต่อเนื่อง, `local_db_write_p95_ms` > 250ms, `dropped_normalized_packets_total` > 0,
+หรือ live delay ค้างเกิน 2 วินาทีต่อเนื่อง
+
+**Stage 2 — เริ่มเก็บข้อมูล SailFish จริง** ภายใต้ load การแข่งขันจริง สังเกต
+`/health/status` ต่อเนื่องระหว่างการแข่งขัน ตรวจ disk growth ของ
+`sailfish_archive_postgres` เป็นระยะ
+
+**Stage 3 — เปิด `hawkcast-bridge`** แยกต่างหากหลัง Stage 2 เสถียรแล้วเท่านั้น —
+**ก่อนเปิดต้องแก้ `HAWKCAST_BRIDGE_TOKEN` ใน systemd unit ก่อน** (ดูหัวข้อ Hawkcast
+Integration ด้านบนเรื่อง token ที่ไม่ได้ตั้งค่า) ไม่เช่นนั้น ingest endpoint ของ Bridge
+จะไม่ตรวจสอบ token ผู้ส่งเลย
+
 ## ติดตั้ง Frontend บน Vercel
 
 1. Import GitHub repository เข้า Vercel
@@ -542,13 +604,15 @@ pytest -q
 
 ## แผนในอนาคต (PLANNED — ยังไม่ได้ implement)
 
-รายละเอียดเพิ่มเติมอยู่ใน `planned.md`
+รายละเอียดเพิ่มเติมอยู่ใน `planned.md` และ `COACH-OFFLINE-PACKAGE-DESIGN-PLANNED.md`
 
 - **Coach History / Offline Race Package** — แนวคิดเบื้องต้น: export ประวัติรอบที่จบแล้ว
   จาก Local PostgreSQL เป็นแพ็กเกจ, โค้ชได้รับ scoped credential/key ที่จำกัดสิทธิ์เฉพาะ
   รอบที่ได้รับอนุญาต, ดาวน์โหลดแล้ว import เข้า browser local storage/IndexedDB/OPFS
   เพื่อดู replay โดยไม่ต้องพึ่งการเก็บ telemetry นับล้านแถวใน Supabase — **ยังไม่มีโค้ด
-  ส่วนนี้ในระบบ**, เป็นทิศทางที่วางไว้เท่านั้น
+  ส่วนนี้ในระบบ**, เป็นทิศทางที่วางไว้เท่านั้น ดู design doc
+  `COACH-OFFLINE-PACKAGE-DESIGN-PLANNED.md` สำหรับ package format, exporter API
+  และ coach credential model ที่ร่างไว้ (ยังไม่ implement)
 - Supabase capacity/resource cleanup หลังเหตุการณ์ resource exhaustion — ยังไม่เสร็จ
   ต้องทำก่อนจะกลับมาเปิด `sailfish_collector` และ `hawkcast-bridge` แบบถาวร
 

@@ -186,7 +186,10 @@ class HealthState:
         self.supabase_last_success_at: datetime | None = None
 
     def record_supabase_error(self, exc: Exception) -> None:
-        self.supabase_last_error = str(exc)
+        # str(exc) is empty for some exceptions (e.g. a bare TimeoutError),
+        # which would otherwise leave /health/status showing "" with no clue
+        # what happened - always include the exception type as a fallback.
+        self.supabase_last_error = str(exc) or f"{type(exc).__name__}"
         self.supabase_last_error_at = datetime.now(UTC)
 
     def record_supabase_success(self) -> None:

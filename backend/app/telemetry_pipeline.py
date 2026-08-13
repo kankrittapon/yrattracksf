@@ -126,8 +126,11 @@ class TelemetryPipeline:
                 continue
             if item.kind in ("athlete", "wind"):
                 self.local_db.enqueue(item)
-                if item.kind == "athlete" and self.live_sync is not None:
-                    self.live_sync.update(item.payload)
+                if self.live_sync is not None:
+                    if item.kind == "athlete":
+                        self.live_sync.update(item.payload)
+                    else:
+                        self.live_sync.update_wind(item.payload)
             elif item.kind == "raw":
                 self.local_db.enqueue(item)
             await self.local_db.maybe_flush_on_size()

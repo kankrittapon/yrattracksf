@@ -73,6 +73,17 @@ async def test_health_state_available_before_any_activity_defaults_true() -> Non
     assert health.supabase_available is True
 
 
+async def test_health_state_falls_back_to_exception_type_when_message_empty() -> None:
+    """Regression: some exceptions (e.g. a bare TimeoutError) stringify to
+    "" - /health/status must still show something diagnostic, not a blank
+    field, or an operator has no idea what actually failed."""
+    health = HealthState()
+
+    health.record_supabase_error(TimeoutError())
+
+    assert health.supabase_last_error == "TimeoutError"
+
+
 async def test_health_state_reflects_most_recent_event() -> None:
     health = HealthState()
     health.record_supabase_error(RuntimeError("down"))
