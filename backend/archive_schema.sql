@@ -9,6 +9,14 @@
 -- Run once against a fresh database:
 --   psql "$ARCHIVE_DATABASE_URL" -f archive_schema.sql
 
+-- id has no DEFAULT here deliberately: ArchiveManager (app/archive.py) always
+-- supplies an explicit id carried over from the row's original Supabase id
+-- when migrating cold history out of Supabase. HistoryImportManager
+-- (app/history.py) writes brand-new rows with no such upstream id, so an
+-- additive sequence-backed default is added below (migrations/
+-- 0001_archive_readings_id_default.sql) purely so those inserts don't need
+-- to invent ids themselves; explicit ids from ArchiveManager still simply
+-- override the default as normal Postgres insert behavior.
 create table if not exists athlete_readings (
   id bigint primary key,
   race_cd text not null,
@@ -54,6 +62,22 @@ create table if not exists wind_readings (
 
 create index if not exists wind_readings_race_time_idx
   on wind_readings (race_cd, captured_at_ms);
+
+-- See migrations/0001_archive_readings_id_default.sql for the full
+-- rationale - baked in here too so a fresh database created straight from
+-- this file doesn't need that migration replayed separately.
+create sequence if not exists athlete_readings_id_seq owned by athlete_readings.id;
+alter table athlete_readings alter column id set default nextval('athlete_readings_id_seq');
+create sequence if not exists wind_readings_id_seq owned by wind_readings.id;
+alter table wind_readings alter column id set default nextval('wind_readings_id_seq');
+
+-- Lets HistoryImportManager's upsert-on-retry be idempotent (ON CONFLICT
+-- needs a matching unique constraint) - see migrations/
+-- 0001_archive_readings_id_default.sql for the full rationale.
+create unique index if not exists athlete_readings_race_team_captured_uq
+  on athlete_readings (race_cd, team_cd, captured_at_ms);
+create unique index if not exists wind_readings_race_instrument_captured_uq
+  on wind_readings (race_cd, wind_instrument_cd, captured_at_ms);
 
 -- ---------------------------------------------------------------------------
 -- Local-PostgreSQL-first telemetry pipeline (telemetry refactor).

@@ -11,6 +11,35 @@ from .sailfish import SailfishClient
 
 logger = logging.getLogger(__name__)
 
+# Column allowlists for the cold archive tables (archive_schema.sql:
+# athlete_readings / wind_readings). normalize_team/normalize_wind also
+# produce `raw_runtime` (the raw decoded SailFish array, used for the live
+# collector's in-memory fidelity/debugging - see app/collector.py), but
+# that column deliberately does NOT exist on these archive tables: the
+# legacy ArchiveManager (app/archive.py, ATHLETE_COLUMNS/WIND_COLUMNS)
+# already strips it when migrating cold rows out of Supabase, since
+# raw_runtime is cleared before archival in that flow. History import rows
+# must go through the same allowlist, or LocalRepository.upsert's
+# dict-driven column inference (it builds INSERT columns from whatever
+# keys are present) tries to insert a column that was never meant to exist
+# here and asyncpg raises UndefinedColumnError.
+ATHLETE_READING_COLUMNS = (
+    "race_cd", "team_cd", "team_name", "sail_no", "device_cd", "nationality",
+    "captured_at_ms", "received_at_ms", "sog_knots", "cog_degree", "latitude",
+    "longitude", "relative_signed_degree", "relative_angle_degree",
+    "upwind_vmg_knots", "vmc_knots", "wind_reading_captured_at_ms", "phase",
+    "created_at",
+)
+WIND_READING_COLUMNS = (
+    "race_cd", "wind_instrument_cd", "wind_instrument_name", "device_cd",
+    "roll_type", "captured_at_ms", "received_at_ms", "speed_knots",
+    "direction_degree", "latitude", "longitude", "phase", "created_at",
+)
+
+
+def _columns_only(row: dict[str, Any], columns: tuple[str, ...]) -> dict[str, Any]:
+    return {key: row[key] for key in columns if key in row}
+
 
 def _milliseconds(value: Any) -> int | None:
     if value in (None, ""):
@@ -158,7 +187,19 @@ class HistoryImportManager:
             )
             await self.repository.update(
                 "races",
-                {"history_imported_at": completed_at.isoformat(), "updated_at": completed_at.isoformat()},
+                {
+                    "history_imported_at": completed_at.isoformat(),
+                    # Both the frontend (race-dashboard.tsx exportCsv/replay
+                    # branch on race.archived_at to pick /archive/*-history
+                    # over the live-telemetry /track endpoint, which is
+                    # never populated for a historically-imported race) and
+                    # the public archive visibility check
+                    # (_public_archived_race in app/main.py) key off
+                    # archived_at, not history_imported_at, to know this
+                    # race's data now lives in the cold archive tables.
+                    "archived_at": completed_at.isoformat(),
+                    "updated_at": completed_at.isoformat(),
+                },
                 {"race_cd": race_cd},
             )
         except asyncio.CancelledError:
@@ -263,8 +304,16 @@ class HistoryImportManager:
             key=lambda row: row["captured_at_ms"],
         )
         self._calculate_wind_metrics(athlete_rows, main_winds)
+
+        imported_at = datetime.now(UTC).isoformat()
+        wind_archive_rows = [
+            _columns_only({**row, "created_at": imported_at}, WIND_READING_COLUMNS) for row in wind_rows
+        ]
+        athlete_archive_rows = [
+            _columns_only({**row, "created_at": imported_at}, ATHLETE_READING_COLUMNS) for row in athlete_rows
+        ]
         await self.repository.upsert_batches(
-            "wind_readings", wind_rows, "race_cd,wind_instrument_cd,captured_at_ms"
+            "wind_readings", wind_archive_rows, "race_cd,wind_instrument_cd,captured_at_ms"
         )
         await self.repository.update(
             "history_imports",
@@ -272,7 +321,7 @@ class HistoryImportManager:
             {"race_cd": race_cd},
         )
         await self.repository.upsert_batches(
-            "athlete_readings", athlete_rows, "race_cd,team_cd,captured_at_ms"
+            "athlete_readings", athlete_archive_rows, "race_cd,team_cd,captured_at_ms"
         )
 
         calculated = sum(1 for row in athlete_rows if row.get("relative_angle_degree") is not None)

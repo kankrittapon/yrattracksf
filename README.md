@@ -307,7 +307,26 @@ source of truth สำหรับ replay/history
 - `athlete_readings`, `wind_readings` (ตารางเดิม) — ปลายทาง **cold archive** ที่
   `ArchiveManager` ย้ายข้อมูลเก่าจาก Supabase มาเก็บ แยกจากตาราง `telemetry_*` ข้างบน
   ซึ่งเป็นปลายทาง **live write path** ของ pipeline ใหม่ — สองระบบทำงานอิสระกัน
-  ใช้ Postgres instance เดียวกัน
+  ใช้ Postgres instance เดียวกัน `HistoryImportManager` (การนำเข้าผลย้อนหลังจาก
+  SailFish REST history) เขียนเข้าตารางเดียวกันนี้ (`athlete_readings`/
+  `wind_readings`) ไม่ใช่ `telemetry_*` — จึงต้องกรองคอลัมน์ให้ตรงกับ schema
+  ของตารางนี้เท่านั้น (`app/history.py`: `ATHLETE_READING_COLUMNS`/
+  `WIND_READING_COLUMNS`) ไม่ใช้ shape ดิบจาก decoder ตรงๆ (ซึ่งมี
+  `raw_runtime` ที่ตารางนี้ไม่มีคอลัมน์รองรับ — root cause ของ production
+  incident วันที่ 2026-08-13 ที่ import ล้มเหลวด้วย `UndefinedColumnError`)
+  — ทั้งสองตารางมี unique index เพิ่ม (`race_cd,team_cd,captured_at_ms` /
+  `race_cd,wind_instrument_cd,captured_at_ms`, ดู
+  `backend/migrations/0001_archive_readings_id_default.sql`) เพื่อให้ retry
+  การนำเข้าเป็น idempotent ผ่าน `ON CONFLICT` และ `id` มี sequence default
+  เพิ่มให้ (ของเดิมไม่มี เพราะ `ArchiveManager` ใส่ id เดิมจาก Supabase เสมอ
+  แต่แถวจาก history import ไม่มี id ต้นทางแบบนั้น)
+- Import สำเร็จแล้วต้องตั้ง `races.archived_at` เสมอ (ไม่ใช่แค่
+  `history_imported_at`) — หน้า Replay/ดาวน์โหลด CSV บน frontend
+  (`race-dashboard.tsx`) ใช้ `race.archived_at` ตัดสินใจว่าจะอ่านข้อมูลจาก
+  `/archive/athlete-history` (cold, มีข้อมูลจริง) หรือ
+  `/api/races/{raceCd}/track` (live telemetry, ว่างเปล่าสำหรับรอบที่ไม่เคย
+  capture สด) — ถ้าลืมตั้งค่านี้ Replay/CSV จะว่างเปล่าเงียบๆ แม้ import
+  สำเร็จแล้วก็ตาม
 
 Unique key ของนักกีฬาใน `telemetry_athlete_readings` คือ
 `race_cd + team_cd + captured_at_ms + source` และของลมคือ

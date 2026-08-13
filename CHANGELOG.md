@@ -2,6 +2,35 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-08-13
+
+### แก้ไข: การนำเข้าผลการแข่งขันย้อนหลังล้มเหลว (production blocker)
+
+- Root cause: `HistoryImportManager` ส่งข้อมูลที่ decode มาทั้งชุด (รวม
+  `raw_runtime` ซึ่งตั้งใจไว้เฉพาะ live collector) เข้าตาราง archive
+  `wind_readings`/`athlete_readings` ตรงๆ - คอลัมน์นี้ไม่มีอยู่จริงในตาราง
+  archive (ถูกตัดออกไปแล้วตั้งแต่ขั้นตอน ArchiveManager เดิม) ทำให้ asyncpg
+  ขึ้น `UndefinedColumnError` ทุกครั้งที่นำเข้า
+- แก้โดยกรองคอลัมน์ที่ส่งเข้า DB ให้ตรงกับ schema จริงก่อนบันทึก
+  (`app/history.py`: `ATHLETE_READING_COLUMNS`/`WIND_READING_COLUMNS`)
+- พบและแก้ปัญหาที่ซ่อนอยู่เพิ่มอีก 2 จุดในตารางเดียวกัน ก่อนที่จะไปเจอตอน
+  import จริง:
+  - คอลัมน์ `id` ของทั้งสองตารางไม่มี default (ออกแบบไว้ให้ ArchiveManager
+    ใส่ id เดิมจาก Supabase เสมอ) - เพิ่ม sequence-backed default แบบ
+    additive (`migrations/0001_archive_readings_id_default.sql`)
+  - ไม่มี unique constraint รองรับ `ON CONFLICT` ที่ HistoryImportManager
+    ใช้ตอน retry - เพิ่ม unique index แบบ additive ในไฟล์เดียวกัน
+- แก้เพิ่ม: import สำเร็จแล้วแต่ไม่เคยตั้งค่า `races.archived_at` ทำให้หน้า
+  Replay/ดาวน์โหลด CSV (ซึ่งอิงจากฟิลด์นี้เพื่อเลือกอ่านข้อมูลจากตาราง
+  archive แทน live telemetry) ยังคงว่างเปล่าแม้ import จะสำเร็จแล้ว - ตอนนี้
+  ตั้งค่า `archived_at` พร้อมกับ `history_imported_at` เมื่อ import เสร็จ
+- ตรวจสอบแล้ว: การนำเข้าประวัติทำงานเป็นอิสระจาก live collector/WebSocket
+  token อยู่แล้ว (ไม่แตะ collector เลย) และ auto-arm สำหรับรอบสถานะ 10/50
+  ตอน Sync เป็นพฤติกรรมที่ตั้งใจไว้ตั้งแต่ต้น ไม่ใช่ regression จากงานนี้
+- ทดสอบจริงกับรอบที่ import ล้มเหลวจริงใน production
+  (`7f5a436d24f94de391864c2abdea8d64`): import สำเร็จ 124,386 athlete rows,
+  3,205 wind rows, retry ซ้ำ 2 รอบได้ผลลัพธ์เท่าเดิมทุกครั้ง (idempotent)
+
 ## 2026-07-30
 
 ### VMC (Velocity Made Good on Course)
