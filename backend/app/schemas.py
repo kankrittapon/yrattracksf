@@ -99,3 +99,7 @@ class Principal(BaseModel):
 
 class SetUserRoleRequest(BaseModel):
     role: str = Field(pattern="^(admin|coach|viewer)$")
+
+
+class CreateSessionRequest(BaseModel):
+    id_token: str = Field(min_length=10)

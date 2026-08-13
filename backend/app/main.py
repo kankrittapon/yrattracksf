@@ -11,7 +11,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from .archive import ArchiveManager
 from .collector import CollectorManager
 from .config import get_settings
-from .firebase_auth import require_firebase_admin, require_firebase_user, require_race_access
+from .firebase_auth import (
+    create_session_cookie,
+    require_firebase_admin,
+    require_firebase_user,
+    require_race_access,
+    revoke_session,
+)
 from .firebase_init import init_firebase, shutdown_firebase
 from .firebase_live import FirebaseLivePublisher
 from .history import HistoryImportManager
@@ -27,6 +33,7 @@ from .schemas import (
     MatchVisibilityRequest,
     MatchVisibilityScopeRequest,
     OverrideRequest,
+    CreateSessionRequest,
     Principal,
     RaceClassVisibilityRequest,
     RaceSyncRequest,
@@ -346,6 +353,39 @@ async def health_status() -> dict[str, Any]:
     }
 
 
+# -- PHASE 3: Firebase session cookie issuance/revocation. The cookie value
+# itself is returned in the JSON body, not set as a Set-Cookie header here -
+# the frontend (a different domain, reached via Tailscale Funnel) sets it
+# as its OWN first-party cookie (frontend/src/app/api/session/route.ts),
+# avoiding cross-site cookie/SameSite complications entirely. --
+
+@app.post("/api/auth/session")
+async def create_session(body: CreateSessionRequest) -> dict[str, Any]:
+    state = app.state.firebase
+    if not state.available:
+        raise HTTPException(status_code=503, detail="Firebase authentication is not available")
+    cookie = await create_session_cookie(state, body.id_token)
+    return {"sessionCookie": cookie, "maxAgeSeconds": 5 * 24 * 60 * 60}
+
+
+@app.delete("/api/auth/session")
+async def delete_session(principal: Principal = Depends(require_firebase_user)) -> dict[str, Any]:
+    try:
+        await revoke_session(app.state.firebase, principal.user_id)
+    except Exception:
+        # Logout must always succeed from the client's perspective - the
+        # frontend clears its own cookie regardless (see api/session/
+        # route.ts DELETE), so a transient Admin SDK error here (or a user
+        # deleted mid-session) must not surface as a failed logout.
+        logger.warning("revoke_session failed for uid=%s during logout (non-fatal)", principal.user_id)
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+async def get_me(principal: Principal = Depends(require_firebase_user)) -> dict[str, Any]:
+    return {"uid": principal.user_id, "email": principal.email, "role": principal.role}
+
+
 @app.get("/races/discover", dependencies=[Depends(control_rate_limit)])
 async def discover_races(principal: Principal = Depends(require_firebase_admin)):
     matches = await app.state.sailfish.discover_races()
@@ -553,6 +593,32 @@ async def race_replay(
     _validate_resolution(resolution)
     points = await app.state.pipeline.local_db.fetch_track(
         race_cd, from_ms=from_ms, to_ms=to_ms, resolution=resolution,
+        max_points=min(max_points, MAX_TRACK_POINTS),
+    )
+    return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}
+
+
+@app.get("/api/races/{race_cd}/wind-track", dependencies=[Depends(control_rate_limit)])
+async def race_wind_track(
+    race_cd: str,
+    wind_instrument_cd: str | None = None,
+    from_ms: int | None = None,
+    to_ms: int | None = None,
+    resolution: str = "raw",
+    max_points: int = 2000,
+    principal: Principal = Depends(require_race_access),
+) -> dict[str, Any]:
+    """PHASE 6 (closeout session): closes the last CRITICAL Supabase
+    dependency - the live page's wind-trend chart used to query Supabase
+    `wind_readings` directly. Reads Local PostgreSQL, same auth model as
+    /track (Firebase ID token + race-scoped RTDB grant)."""
+    _validate_resolution(resolution)
+    points = await app.state.pipeline.local_db.fetch_wind_track(
+        race_cd,
+        wind_instrument_cd=wind_instrument_cd,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        resolution=resolution,
         max_points=min(max_points, MAX_TRACK_POINTS),
     )
     return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}

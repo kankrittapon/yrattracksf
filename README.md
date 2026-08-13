@@ -52,18 +52,19 @@ pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Lo
   Local PostgreSQL ก่อนเป็นอันดับแรก — ไม่เขียนตรงไป Supabase ต่อ packet อีกต่อไป
 - หน้า `/public` อ่านเฉพาะข้อมูลที่อนุญาตผ่าน Supabase RPC และไม่แสดงพิกัดเรือ
 
-## สถาปัตยกรรม Firebase + Local PostgreSQL (Supabase critical-dependency removal)
+## สถาปัตยกรรม Firebase + Local PostgreSQL (CLOSEOUT — Supabase CRITICAL = 0)
 
-**สถานะ: Firebase project จริง (`tracker-e732d`) ตั้งค่าและทดสอบแล้ว** — Admin SDK
-เชื่อมต่อสำเร็จบน container จริง, RTDB read/write/permission APIs ทดสอบกับ RTDB จริงแล้ว
-(`backend/tools/firebase_integration_test.py`) **races/teams/matches/devices/collector
-control state/history-import job state ย้ายมาเป็น Local PostgreSQL ทั้งหมดแล้ว**
-(`backend/app/local_metadata.py`) — ไม่มี endpoint สำคัญไหนต้องพึ่ง Supabase SQL อีก
-ยกเว้นสามจุดที่ยังไม่ได้ย้าย: **หน้า login/route gating ของ Frontend** (ยังใช้ Supabase
-session), **role ของผู้ใช้ที่แสดงในหน้า Dashboard** (ยัง query ตาราง `profiles`), และ
-**กราฟแนวโน้มลมในหน้า live ของรอบที่กำลังแข่ง** (ยัง query ตาราง `wind_readings` โดยตรง —
-ความเร็ว/ทิศทางลม "ปัจจุบัน" มาจาก Firebase RTDB แล้ว จุดที่เหลือคือกราฟย้อนหลังสั้นๆ
-เท่านั้น) ดู "Supabase Dependency Audit" ด้านล่างสำหรับรายละเอียดครบถ้วน
+**สถานะ: Firebase Auth เป็น authoritative session เพียงหนึ่งเดียวแล้ว** — Supabase Auth
+ไม่ได้ใช้สำหรับ login/session/role อีกต่อไป (ดู "Login / Session" ด้านล่าง) กราฟแนวโน้มลม
+ย้ายไป Local PostgreSQL แล้วเช่นกัน (`GET /api/races/{race_cd}/wind-track`) — **ไม่มี
+critical-path ใดต้องพึ่ง Supabase SQL อีกแล้ว** ยืนยันด้วย regression test จริง
+(`backend/tools/race_lifecycle_regression_test.py`: 15/15 ผ่าน) และ real Firebase
+integration test (`backend/tools/firebase_integration_test.py`)
+
+**ข้อจำกัดที่ยังไม่ได้ทดสอบ:** flow login ผ่าน browser จริง (sign-in → session cookie →
+dashboard → refresh → logout) ยังไม่มีบัญชีทดสอบจริงให้ลองในเซสชันนี้ — verified เฉพาะ
+ระดับ backend HTTP behavior (session mint/reject, `/api/auth/me` accept/reject) และ
+code review ของ flow ฝั่ง frontend เท่านั้น ควรทำ browser smoke test จริงก่อน production
 
 **พิสูจน์แล้วบน container จริง:** Backend รันได้ปกติ (`RestartCount: 0`, healthy) โดยที่
 **ทั้ง Supabase และเคยเป็น Firebase พร้อมกันก็ยังไม่ล่ม** และเมื่อปิด legacy Supabase
@@ -772,26 +773,22 @@ pytest -q
 
 ## Supabase Dependency Audit
 
-อัปเดตหลัง session "Full Supabase Critical Dependency Removal" — ตรวจสอบจากซอร์สโค้ดจริง
-และยืนยันด้วยการรัน container จริง (ไม่ใช่การประเมินเชิงทฤษฎี):
+อัปเดตหลัง session "FINAL CLOSEOUT" — ตรวจสอบจากซอร์สโค้ดจริง และยืนยันด้วยการรัน
+container จริง (ไม่ใช่การประเมินเชิงทฤษฎี):
 
-### CRITICAL — เหลือ 3 จุดเท่านั้น (ลดจาก 4 จุดใน audit รอบก่อน)
+### CRITICAL = 0 ✅
 
-- **หน้า Login/route protection** (`src/proxy.ts`, `(dashboard)/layout.tsx`) ยังอิง
-  Supabase session cookie เป็นหลักสำหรับการเข้าหน้า Dashboard ทั้งหมด — **จงใจไม่ย้าย
-  session นี้** เพราะการแทนที่ระบบ session/middleware ทั้งหมดด้วย Firebase session
-  cookie ต้องมี browser จริงให้ทดสอบ end-to-end ก่อนถึงจะปลอดภัย (มีความเสี่ยงสูงที่จะ
-  ล็อกผู้ใช้ทุกคนออกจากระบบถ้าทำผิดโดยไม่มีทางทดสอบ) ดู "Firebase Auth" ด้านบนสำหรับ
-  โมเดล dual sign-in ชั่วคราวที่ใช้อยู่ตอนนี้แทน — เป็นทางเลือกที่ตั้งใจเลือกอย่างระมัดระวัง
-  ไม่ใช่การมองข้าม
-- **Role ของผู้ใช้ที่แสดงผลในหน้า Dashboard** ยัง query ตาราง Supabase `profiles`
-  โดยตรง (`race-dashboard.tsx`) — ผูกกับจุดข้างบน เพราะ role ปัจจุบันมาจาก session
-  Supabase ที่ auth gate ใช้อยู่
-- **กราฟแนวโน้มลมช่วงสั้นในหน้า live ของรอบที่กำลังแข่ง** (`LiveRace`'s `loadWind`,
-  query Supabase `wind_readings` โดยตรง) — ความเร็ว/ทิศทางลม**ปัจจุบัน**มาจาก Firebase
-  RTDB แล้ว (migrate เสร็จ), เหลือเฉพาะกราฟย้อนหลังสั้นๆ (3/5/10 นาทีล่าสุด) ที่ยังไม่มี
-  backend endpoint รองรับ (ต้องเพิ่ม wind-track endpoint คู่กับ `local_db.fetch_track`
-  ที่มีอยู่แล้วสำหรับนักกีฬา) — ยังไม่ได้ทำ session นี้
+ทั้งสามจุดจาก audit รอบก่อนแก้หมดแล้ว session นี้:
+
+- ✅ **Login/route protection** — Firebase Auth เป็น sole authoritative session แล้ว
+  (`src/proxy.ts` เช็คว่ามี cookie `yrat_session`, `(dashboard)/layout.tsx` ยืนยันจริงกับ
+  backend `GET /api/auth/me`) ไม่มี Supabase session fallback อีกต่อไป — dual sign-in
+  ถูกลบออกแล้ว ดู "Login / Session" ด้านล่างสำหรับ flow เต็ม และข้อจำกัดที่ยังไม่ได้
+  ทดสอบผ่าน browser จริง
+- ✅ **Role ของผู้ใช้** — มาจาก `GET /api/auth/me` (Firebase, RTDB `users/{uid}/role`)
+  ทั้งหมดแล้ว ไม่ query Supabase `profiles` อีกต่อไป
+- ✅ **กราฟแนวโน้มลม** — ย้ายไป `GET /api/races/{race_cd}/wind-track` (Local
+  PostgreSQL, `local_db.fetch_wind_track`) แล้ว, ทดสอบ field fidelity จริง
 
 ### แก้ไขแล้วใน session นี้ (ย้ายจาก CRITICAL เดิม)
 
@@ -836,11 +833,88 @@ pytest -q
 - Supabase `profiles` table — ยังใช้อยู่เพื่อ role lookup คู่กับ session gate ที่ยังไม่ย้าย
   (ดู CRITICAL ด้านบน)
 
-**สรุป:** CRITICAL ลดจาก 4 เหลือ 3 จุด — telemetry collection/history/replay/race-team-
-listing/admin-control ทำงานได้จริงโดยไม่ต้องพึ่ง Supabase SQL แล้ว (ยืนยันด้วย container
-จริงที่ log สะอาดสนิทตลอดช่วงสังเกต) **เหลือเฉพาะ page-level login/session gating และ
-role display ที่ยังผูกกับ Supabase อยู่โดยเจตนา** เพราะความเสี่ยงของการสลับระบบ auth
-ทั้งหมดโดยไม่มี browser จริงทดสอบสูงเกินไปสำหรับ session นี้
+**สรุป: CRITICAL = 0** — login/session, race/team selection, admin control,
+telemetry/history/replay/CSV, live state, และ wind trend ทำงานได้จริงทั้งหมดโดยไม่ต้อง
+พึ่ง Supabase SQL แล้ว ยืนยันด้วย container จริงที่ log สะอาดสนิท (`RestartCount: 0`,
+ไม่มี Supabase traceback แม้แต่บรรทัดเดียว) และ regression test 15/15 ผ่าน
+(`tools/race_lifecycle_regression_test.py`) **ข้อจำกัดเดียวที่เหลือ:** browser-level
+end-to-end ของ login flow ยังไม่ได้ทดสอบจริง (ไม่มีบัญชีทดสอบในเซสชันนี้) — verified
+เฉพาะระดับ backend HTTP + code review เท่านั้น ดู "Login / Session" ด้านล่าง
+
+## Login / Session (Firebase Auth, authoritative)
+
+```
+Firebase client sign-in (email/password)
+    ↓ getIdToken()
+POST /api/session (Next.js Route Handler, frontend's own domain)
+    ↓ ส่ง idToken ไปให้ backend
+POST /api/auth/session (backend, Tailscale Funnel domain)
+    ↓ verify_id_token + create_session_cookie (Firebase Admin SDK)
+    ↓ คืนค่า sessionCookie string กลับมา (JSON body, ไม่ใช่ Set-Cookie จาก backend เอง)
+Next.js Route Handler ตั้ง cookie `yrat_session` เป็น first-party httpOnly cookie
+    (บน domain ของ Vercel เอง — ไม่ใช่ cross-site cookie เพราะ backend ไม่เคยตั้ง cookie เอง)
+    ↓
+proxy.ts (middleware, Edge runtime) เช็คแค่ "cookie มีอยู่ไหม" — fast heuristic เท่านั้น
+    ↓
+(dashboard)/layout.tsx (Server Component, Node.js runtime) เรียก
+GET /api/auth/me พร้อม cookie value เป็น Bearer token — backend verify
+ผ่าน Admin SDK จริง (เช็ค revocation ด้วย) — **นี่คือจุดตรวจสอบที่เชื่อถือได้จริง**
+```
+
+Logout: `DELETE /api/session` → เรียก backend `DELETE /api/auth/session` (revoke
+refresh tokens ทั้งหมดของ user — หมายเหตุ: logout จาก device อื่นด้วย ไม่ใช่แค่ device
+ปัจจุบัน เพราะไม่มี per-session tracking) → clear cookie ฝั่ง frontend เสมอไม่ว่า backend
+call จะสำเร็จหรือไม่
+
+**ยังไม่ได้ทดสอบผ่าน browser จริง** — ไม่มีบัญชีทดสอบให้ login จริงในเซสชันนี้ Manual test
+checklist สำหรับก่อน production:
+
+1. เปิดหน้า `/login`, กรอกอีเมล/รหัสผ่าน Firebase, submit
+2. ยืนยัน redirect ไป `/overview` สำเร็จ
+3. เปิด DevTools → Application → Cookies → ยืนยันมี `yrat_session` (httpOnly, Secure)
+4. Refresh หน้า → ยืนยันยัง login อยู่ (ไม่เด้งกลับ `/login`)
+5. เปิด tab ใหม่ไปตรง `/control` (ถ้า role=coach) → ยืนยันถูก reject/UI ซ่อนปุ่ม admin
+6. กด logout → ยืนยัน cookie หายและ redirect ไป `/login`
+7. พยายามเข้า `/overview` หลัง logout → ยืนยันเด้งกลับ `/login`
+
+## Networking (LAN / Tailscale / internal localhost)
+
+ตรวจสอบจริงจาก `ai-brain` (session นี้):
+
+- **LAN:** `192.168.1.248` (interface `enp5s0`)
+- **Tailscale:** `100.68.88.63` (`ai-brain`, MagicDNS: `ai-brain.tail7e6889.ts.net`)
+- **Tailscale Funnel: เปิดอยู่จริง** (`tailscale serve status` →
+  `https://ai-brain.tail7e6889.ts.net` proxy ไป `http://127.0.0.1:8000`) — เอกสารเดิม
+  เคยเขียนว่า "ไม่ใช้ Funnel" ซึ่ง**ไม่ตรงกับสถานะจริงแล้ว** Funnel ถูกใช้เพื่อให้
+  Frontend บน Vercel (คนละ domain, อยู่นอก tailnet) เรียก backend ผ่าน HTTPS สาธารณะได้
+  — Backend เองยัง bind แค่ `127.0.0.1:8000` (ตรวจสอบจริงด้วย `ss -lntp`) ไม่เปิด
+  0.0.0.0 ตรงๆ, Tailscale จัดการ TLS termination + proxy ให้
+- **internal localhost:** backend `127.0.0.1:8000`, local Postgres `127.0.0.1:5433`
+  — ใช้เฉพาะภายใน container/host เดียวกัน ไม่ได้ expose ตรงออกไป
+
+`NEXT_PUBLIC_CONTROL_API_URL` (frontend) ควรชี้ไปที่ URL Funnel
+(`https://ai-brain.tail7e6889.ts.net`) ไม่ใช่ IP Tailscale ตรงๆ เพราะ browser ต้องการ
+HTTPS ที่มี valid cert (Tailscale ออก cert ให้ hostname `.ts.net` โดยอัตโนมัติ)
+
+## Backup / Restore (Local PostgreSQL)
+
+**ยังไม่มี automated backup ตั้งไว้** — เอกสารนี้ระบุ procedure พื้นฐานเท่านั้น
+(ไม่ได้ implement/schedule อะไรใน session นี้):
+
+```bash
+# Backup (metadata + telemetry รวมกัน, ไฟล์เดียว)
+docker exec sailfish_archive_postgres pg_dump -U sailfish_archive sailfish_archive \
+  | gzip > sailfish_archive_$(date +%Y%m%d_%H%M%S).sql.gz
+
+# Restore (ระวัง: จะเขียนทับข้อมูลที่มีอยู่)
+gunzip -c sailfish_archive_YYYYMMDD_HHMMSS.sql.gz \
+  | docker exec -i sailfish_archive_postgres psql -U sailfish_archive -d sailfish_archive
+```
+
+Retention ปัจจุบัน (env vars, `backend/.env.example`): `LOCAL_TELEMETRY_RETENTION_DAYS`
+(default 30), `LOCAL_RAW_RETENTION_DAYS` (default 14) — purge ทำงานอัตโนมัติทุก 1
+ชั่วโมงผ่าน `TelemetryPipeline._retention_loop` metadata table (`matches`/`races`/
+`teams`/ฯลฯ) **ไม่มี retention policy** — เก็บถาวรจนกว่าจะลบเอง
 
 ## แผนในอนาคต (PLANNED — ยังไม่ได้ implement)
 

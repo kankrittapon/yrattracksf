@@ -6,7 +6,7 @@ import {
   Activity, CircleGauge, ClipboardCheck, Clock3,
   Database, Globe2, LogOut, Radio, Shield, SlidersHorizontal, Users, Wind,
 } from "lucide-react";
-import {createClient} from "@/lib/supabase/client";
+import {signOutOfFirebase} from "@/lib/firebase-auth";
 import {ThemeToggle} from "@/components/theme-toggle";
 
 const navigation = [
@@ -30,7 +30,7 @@ export function DashboardShell({
 }) {
   const pathname = usePathname();
   async function logout() {
-    await createClient().auth.signOut();
+    await signOutOfFirebase();
     window.location.href = "/login";
   }
   return (

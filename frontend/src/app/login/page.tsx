@@ -2,8 +2,7 @@
 
 import {FormEvent, useState} from "react";
 import {Anchor, ArrowRight, ShieldCheck, Wind} from "lucide-react";
-import {createClient} from "@/lib/supabase/client";
-import {signInToFirebase} from "@/lib/firebase-auth";
+import {signInWithFirebase} from "@/lib/firebase-auth";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -15,18 +14,13 @@ export default function LoginPage() {
     event.preventDefault();
     setLoading(true);
     setMessage("");
-    const {error} = await createClient().auth.signInWithPassword({email, password});
-    if (error) {
-      setMessage(error.message);
+    try {
+      await signInWithFirebase(email, password);
+      window.location.href = "/overview";
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "เข้าสู่ระบบไม่สำเร็จ");
       setLoading(false);
-      return;
     }
-    // Supabase session remains authoritative for page access (proxy.ts).
-    // Firebase sign-in is additional, best-effort, needed only so the
-    // browser holds a Firebase ID token for the new history/replay APIs
-    // (see lib/firebase-auth.ts) - it must never block login.
-    await signInToFirebase(email, password);
-    window.location.href = "/overview";
   }
 
   return (

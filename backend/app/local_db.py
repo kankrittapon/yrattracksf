@@ -288,3 +288,59 @@ class LocalTelemetryWriter:
         async with self.pool.acquire() as connection:
             rows = await connection.fetch(query, *params)
         return [dict(row) for row in rows]
+
+    async def fetch_wind_track(
+        self,
+        race_cd: str,
+        wind_instrument_cd: str | None = None,
+        from_ms: int | None = None,
+        to_ms: int | None = None,
+        resolution: str = "raw",
+        max_points: int = 2000,
+    ) -> list[dict[str, Any]]:
+        """Local-Postgres-backed wind history (PHASE 6 of the closeout
+        session) - closes the last CRITICAL Supabase dependency, the live
+        page's wind-trend chart, which previously queried Supabase
+        `wind_readings` directly. Mirrors fetch_track's shape/resolution
+        options for consistency."""
+        if not self.pool:
+            return []
+        bucket_seconds = {"raw": 0, "1s": 1, "2s": 2, "5s": 5, "10s": 10}.get(resolution, 0)
+        filters = ["race_cd = $1"]
+        params: list[Any] = [race_cd]
+        if wind_instrument_cd:
+            params.append(wind_instrument_cd)
+            filters.append(f"wind_instrument_cd = ${len(params)}")
+        if from_ms is not None:
+            params.append(from_ms)
+            filters.append(f"captured_at_ms >= ${len(params)}")
+        if to_ms is not None:
+            params.append(to_ms)
+            filters.append(f"captured_at_ms <= ${len(params)}")
+        where = " and ".join(filters)
+        params.append(max_points)
+        limit_idx = len(params)
+
+        if bucket_seconds > 0:
+            query = f"""
+                select distinct on (wind_instrument_cd, bucket)
+                    wind_instrument_cd, source,
+                    (captured_at_ms / ({bucket_seconds} * 1000)) as bucket,
+                    captured_at_ms, speed_knots, direction_degree, latitude, longitude, phase
+                from telemetry_wind_readings
+                where {where}
+                order by wind_instrument_cd, bucket, captured_at_ms desc
+                limit ${limit_idx}
+            """
+        else:
+            query = f"""
+                select wind_instrument_cd, source, captured_at_ms, speed_knots,
+                       direction_degree, latitude, longitude, phase
+                from telemetry_wind_readings
+                where {where}
+                order by captured_at_ms asc
+                limit ${limit_idx}
+            """
+        async with self.pool.acquire() as connection:
+            rows = await connection.fetch(query, *params)
+        return [dict(row) for row in rows]

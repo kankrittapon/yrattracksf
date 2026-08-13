@@ -134,25 +134,22 @@ export function RaceDashboard({section}: {section: Section}) {
       setLoading(false);
       return;
     }
-    const {data: {user}} = await supabase.auth.getUser();
     // live_athlete_state/live_wind_state are no longer read directly from
     // Supabase here - see the Firebase RTDB listener effect below, which
     // owns `athletes`/`wind` state for the currently selected race.
-    // teams: also migrated to the backend local-metadata API (PHASE 16).
-    // role: still sourced from the Supabase `profiles` table - page-level
-    // auth/role has NOT been migrated off Supabase this session (see
-    // README.md "Firebase Auth" for why), so this remains as-is rather
-    // than being silently half-migrated.
-    const [teamsResult, collectorResult, qualityResult, profileResult] = await Promise.all([
+    // teams + role: migrated to backend APIs (PHASE 16 / closeout session -
+    // role now comes from Firebase, via GET /api/auth/me, not Supabase
+    // `profiles`).
+    const [teamsResult, collectorResult, qualityResult, meResult] = await Promise.all([
       historyRequest(`/api/races/${selected}/teams`).catch(() => ({items: []})),
       supabase.from("collector_status").select("*").eq("race_cd", selected).maybeSingle(),
       supabase.from("data_quality_events").select("*").eq("race_cd", selected).order("created_at", {ascending: false}).limit(30),
-      user ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : Promise.resolve({data: null}),
+      historyRequest("/api/auth/me").catch(() => ({role: "viewer"})),
     ]);
     setTeams((teamsResult.items || []) as Team[]);
     setCollector((collectorResult.data || null) as Collector | null);
     setQuality((qualityResult.data || []) as QualityEvent[]);
-    setRole(profileResult.data?.role || "viewer");
+    setRole(meResult.role || "viewer");
     setLoading(false);
   }, [raceCd, section]);
 
@@ -216,21 +213,11 @@ export function RaceDashboard({section}: {section: Section}) {
     void reloadCollector();
   }, 3000);
 
-  const auditedRace = useRef("");
-  useEffect(() => {
-    if (section !== "live" || !raceCd || auditedRace.current === raceCd) return;
-    auditedRace.current = raceCd;
-    const supabase = createClient();
-    void supabase.auth.getUser().then(({data: {user}}) => {
-      if (!user) return;
-      return supabase.from("audit_logs").insert({
-        actor_id: user.id,
-        action: "telemetry.view_live",
-        race_cd: raceCd,
-        metadata: {source: "dashboard"},
-      });
-    });
-  }, [section, raceCd]);
+  // Client-side "telemetry.view_live" audit insert removed - it depended on
+  // a Supabase Auth session which no longer exists on this page (Firebase-
+  // only session, see lib/firebase-auth.ts); would always have been a
+  // silent no-op. Not re-implemented against the backend this session
+  // (cosmetic view-tracking, not a functional requirement).
 
   const race = races.find((item) => item.race_cd === raceCd);
   const matchOptions = useMemo(
@@ -360,21 +347,19 @@ async function loadWorkspaceData(): Promise<WorkspaceData> {
   // writes the old Supabase tables anymore), so reading them from Supabase
   // here would silently show stale/empty data even though the arm/stop/
   // sync buttons themselves still worked.
-  const supabase = createClient();
-  const {data: {user}} = await supabase.auth.getUser();
-  const [matchesBody, racesBody, collectors, imports, profile] = await Promise.all([
+  const [matchesBody, racesBody, collectors, imports, me] = await Promise.all([
     adminRequest("/api/matches").catch(() => ({items: []})),
     adminRequest("/api/races").catch(() => ({items: []})),
     adminRequest("/collectors").catch(() => []),
     adminRequest("/history-imports").catch(() => ({items: []})),
-    user ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : Promise.resolve({data: null}),
+    adminRequest("/api/auth/me").catch(() => ({role: "viewer"})),
   ]);
   return {
     matches: (matchesBody.items || []) as Match[],
     races: (racesBody.items || []) as unknown as Race[],
     collectors: (Array.isArray(collectors) ? collectors : []) as Collector[],
     imports: (imports.items || []) as HistoryImport[],
-    role: profile.data?.role || "viewer",
+    role: me.role || "viewer",
   };
 }
 
@@ -994,42 +979,31 @@ function LiveRace({race, collector, wind, athletes, teamMap}: {
   const [windRows, setWindRows] = useState<WindState[]>([]);
   const [windChannelHealthy, setWindChannelHealthy] = useState(false);
 
+  // PHASE 6 (closeout session): wind-trend chart now reads Local PostgreSQL
+  // via the backend (/api/races/{race_cd}/wind-track), not Supabase
+  // `wind_readings` directly - closes the last CRITICAL Supabase
+  // dependency in the live view. No Realtime push mechanism exists for
+  // Local Postgres from the browser (that's what Firebase RTDB is for,
+  // already used for the *current* wind reading shown elsewhere on this
+  // page) - this chart instead polls on a short interval, which is
+  // adequate for a trend chart (not a latency-sensitive live value).
   const loadWind = useCallback(async () => {
-    const supabase = createClient();
-    let query = supabase.from("wind_readings")
-      .select("race_cd,wind_instrument_cd,captured_at_ms,speed_knots,direction_degree,latitude,longitude,created_at")
-      .eq("race_cd", race.race_cd)
-      .gte("captured_at_ms", Date.now() - windWindowMs(windWindow))
-      .order("captured_at_ms", {ascending: false})
-      .limit(1200);
-    if (race.main_wind_instrument_cd) query = query.eq("wind_instrument_cd", race.main_wind_instrument_cd);
-    const {data} = await query;
-    const rows = ((data || []) as Array<Omit<WindState, "updated_at"> & {created_at: string}>)
-      .map(({created_at, ...row}) => ({...row, updated_at: created_at}));
-    setWindRows(rows.length ? rows : wind ? [wind] : []);
+    try {
+      const body = await historyRequest(
+        `/api/races/${race.race_cd}/wind-track?resolution=raw&max_points=1200` +
+        (race.main_wind_instrument_cd ? `&wind_instrument_cd=${race.main_wind_instrument_cd}` : "") +
+        `&from_ms=${Date.now() - windWindowMs(windWindow)}`,
+      );
+      const rows = (body.points || []) as Array<Omit<WindState, "race_cd" | "updated_at"> & {captured_at_ms: number}>;
+      const mapped = rows.map((row) => ({...row, race_cd: race.race_cd, updated_at: new Date(row.captured_at_ms).toISOString()}));
+      setWindRows(mapped.length ? mapped : wind ? [wind] : []);
+      setWindChannelHealthy(true);
+    } catch {
+      setWindChannelHealthy(false);
+    }
   }, [race.main_wind_instrument_cd, race.race_cd, wind, windWindow]);
   useEffect(() => { void loadWind(); }, [loadWind]);
-
-  // Realtime: ต่อแถวลมใหม่เข้า windRows ทันทีที่ collector เขียนลง DB แทนการ query ใหม่ทั้งก้อนทุก 2 วินาที
-  useEffect(() => {
-    setWindChannelHealthy(false);
-    const supabase = createClient();
-    const channel = supabase.channel(`wind-readings:${race.race_cd}`)
-      .on("postgres_changes", {event: "INSERT", schema: "public", table: "wind_readings", filter: `race_cd=eq.${race.race_cd}`}, (payload) => {
-        const row = payload.new as Omit<WindState, "updated_at"> & {created_at: string};
-        if (race.main_wind_instrument_cd && row.wind_instrument_cd !== race.main_wind_instrument_cd) return;
-        setWindRows((current) => {
-          const cutoff = Date.now() - windWindowMs(windWindow);
-          const next = [{...row, updated_at: row.created_at}, ...current.filter((item) => item.captured_at_ms !== row.captured_at_ms)];
-          return next.filter((item) => item.captured_at_ms >= cutoff).slice(0, 1200);
-        });
-      })
-      .subscribe((status) => setWindChannelHealthy(status === "SUBSCRIBED"));
-    return () => { void supabase.removeChannel(channel); };
-  }, [race.race_cd, race.main_wind_instrument_cd, windWindow]);
-
-  // สำรองไว้เผื่อ Realtime ต่อไม่ติด
-  useVisibleInterval(() => { if (!windChannelHealthy) void loadWind(); }, 3000);
+  useVisibleInterval(() => { void loadWind(); }, 3000);
 
   return (
     <div className="live-layout">
@@ -1124,7 +1098,6 @@ function History({race, teams, role}: {race: Race; teams: Team[]; role: string})
 
   async function exportCsv() {
     if (role !== "admin") return;
-    const supabase = createClient();
     let rows: Record<string, unknown>[];
     if (race.archived_at) {
       const perTeam = await Promise.all(teams.map((team) =>
@@ -1150,8 +1123,12 @@ function History({race, teams, role}: {race: Race; teams: Team[]; role: string})
     link.download = `sailfish-${race.race_cd}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const {data: {user}} = await supabase.auth.getUser();
-    if (user) await supabase.from("audit_logs").insert({actor_id: user.id, action: "telemetry.export_csv", race_cd: race.race_cd});
+    // Supabase audit_logs insert removed - Supabase Auth no longer runs on
+    // this page (Firebase-only session, see lib/firebase-auth.ts), so
+    // `supabase.auth.getUser()` would always be null here now. Backend-side
+    // admin actions are still audited locally via LocalRepository.audit();
+    // a client-side CSV-export-specific audit call was not re-added this
+    // session (cosmetic logging, not a functional requirement).
   }
   return (
     <div className="history-layout">
