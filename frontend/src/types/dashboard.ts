@@ -85,6 +85,63 @@ export interface WindState {
   updated_at: string;
 }
 
+// Shape published by backend/app/firebase_live.py to
+// /live/{raceId}/athletes/{teamId} and /live/{raceId}/wind/{instrumentId}.
+// Deliberately smaller than AthleteState/WindState - Firebase RTDB carries
+// live-render fields only (position/speed/heading/rank), not the richer
+// computed fields (relative wind angle, VMG) that stay local-Postgres-only;
+// mapFirebaseAthlete/mapFirebaseWind below fill those with null.
+export interface FirebaseLiveAthlete {
+  lat: number | null;
+  lon: number | null;
+  speed: number | null;
+  heading: number | null;
+  rank: number | null;
+  deviceId: string | null;
+  source: string;
+  capturedAtMs: number;
+  updatedAt: number;
+}
+
+export interface FirebaseLiveWind {
+  speed: number | null;
+  heading: number | null;
+  lat: number | null;
+  lon: number | null;
+  capturedAtMs: number;
+  updatedAt: number;
+}
+
+export function mapFirebaseAthlete(raceCd: string, teamCd: string, node: FirebaseLiveAthlete): AthleteState {
+  return {
+    race_cd: raceCd,
+    team_cd: teamCd,
+    captured_at_ms: node.capturedAtMs,
+    sog_knots: node.speed,
+    cog_degree: node.heading,
+    latitude: node.lat,
+    longitude: node.lon,
+    relative_signed_degree: null,
+    relative_angle_degree: null,
+    upwind_vmg_knots: null,
+    vmc_knots: null,
+    updated_at: new Date(node.updatedAt || Date.now()).toISOString(),
+  };
+}
+
+export function mapFirebaseWind(raceCd: string, instrumentCd: string, node: FirebaseLiveWind): WindState {
+  return {
+    race_cd: raceCd,
+    wind_instrument_cd: instrumentCd,
+    captured_at_ms: node.capturedAtMs,
+    speed_knots: node.speed,
+    direction_degree: node.heading,
+    latitude: node.lat,
+    longitude: node.lon,
+    updated_at: new Date(node.updatedAt || Date.now()).toISOString(),
+  };
+}
+
 export interface Collector {
   race_cd: string;
   state: string;

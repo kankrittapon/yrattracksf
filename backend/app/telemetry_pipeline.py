@@ -1,4 +1,4 @@
-"""Wires together TelemetryQueue -> LocalTelemetryWriter + LiveStateAggregator.
+"""Wires together TelemetryQueue -> LocalTelemetryWriter + a live publisher.
 
 This is the single object collector.py and hawkcast.py call into for every
 reading, so both SailFish and Hawkcast readings flow through one common
@@ -8,7 +8,13 @@ Ingest ordering, matching the diagram in the refactor brief:
   source packet -> ingest_athlete/ingest_wind/ingest_raw (accept, <20ms)
       -> queue.enqueue_nowait (<5ms, non-blocking)
       -> _consume_loop dequeues -> local_db.enqueue (buffered, async flush)
-                                 -> live_sync.update (in-memory, high-priority only)
+                                 -> live_publisher.update (in-memory, high-priority only)
+
+`live_publisher` is duck-typed (update/update_wind/status) - as of the
+Firebase migration this is app.firebase_live.FirebaseLivePublisher, wired
+in main.py. app.live_sync.LiveStateAggregator (Supabase) still exists for
+historical/back-compat reference but is no longer bound here by default;
+main.py no longer calls bind_live_sync in the primary runtime path.
 """
 
 from __future__ import annotations
@@ -18,14 +24,19 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from .config import Settings
-from .live_sync import LiveStateAggregator
 from .local_db import LocalTelemetryWriter
 from .telemetry_queue import TelemetryQueue
 
 logger = logging.getLogger(__name__)
+
+
+class LivePublisher(Protocol):
+    def update(self, row: dict[str, Any]) -> None: ...
+    def update_wind(self, row: dict[str, Any]) -> None: ...
+    def status(self) -> dict[str, Any]: ...
 
 
 @dataclass
@@ -46,14 +57,14 @@ class TelemetryPipeline:
             low_maxsize=settings.telemetry_low_priority_queue_maxsize,
         )
         self.local_db = LocalTelemetryWriter(settings)
-        self.live_sync: LiveStateAggregator | None = None  # set in main.py (needs Repository)
+        self.live_publisher: LivePublisher | None = None  # set in main.py
         self.metrics = IngestMetrics(_window_start=time.monotonic())
         self._consumer_task: asyncio.Task[None] | None = None
         self._retention_task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
 
-    def bind_live_sync(self, live_sync: LiveStateAggregator) -> None:
-        self.live_sync = live_sync
+    def bind_live_publisher(self, live_publisher: LivePublisher) -> None:
+        self.live_publisher = live_publisher
 
     async def start(self) -> None:
         await self.local_db.start()
@@ -126,11 +137,11 @@ class TelemetryPipeline:
                 continue
             if item.kind in ("athlete", "wind"):
                 self.local_db.enqueue(item)
-                if self.live_sync is not None:
+                if self.live_publisher is not None:
                     if item.kind == "athlete":
-                        self.live_sync.update(item.payload)
+                        self.live_publisher.update(item.payload)
                     else:
-                        self.live_sync.update_wind(item.payload)
+                        self.live_publisher.update_wind(item.payload)
             elif item.kind == "raw":
                 self.local_db.enqueue(item)
             await self.local_db.maybe_flush_on_size()
@@ -171,5 +182,5 @@ class TelemetryPipeline:
                 "last_write_at": self.local_db.metrics.last_write_at.isoformat()
                 if self.local_db.metrics.last_write_at else None,
             },
-            "live_sync": self.live_sync.status() if self.live_sync else None,
+            "live_publisher": self.live_publisher.status() if self.live_publisher else None,
         }

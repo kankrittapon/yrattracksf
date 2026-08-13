@@ -11,8 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from .archive import ArchiveManager
 from .collector import CollectorManager
 from .config import get_settings
+from .firebase_auth import require_race_access
+from .firebase_init import init_firebase, shutdown_firebase
+from .firebase_live import FirebaseLivePublisher
 from .history import HistoryImportManager
-from .live_sync import LiveStateAggregator
 from .repository import Repository
 from .sailfish import SailfishClient
 from .telemetry_pipeline import TelemetryPipeline
@@ -214,13 +216,22 @@ async def lifespan(app: FastAPI):
     app.state.bootstrap_stop = asyncio.Event()
 
     # Local-PostgreSQL-first telemetry pipeline (queue -> local batch writer
-    # -> live-state aggregator). Starts unconditionally: local persistence
-    # must keep working even if Supabase never comes up this session.
+    # -> live-state publisher). Starts unconditionally: local persistence
+    # must keep working even if Firebase/Supabase never come up this session.
     app.state.pipeline = TelemetryPipeline(settings)
     await app.state.pipeline.start()
-    app.state.live_sync = LiveStateAggregator(settings, repository)
-    app.state.pipeline.bind_live_sync(app.state.live_sync)
-    await app.state.live_sync.start()
+
+    # PHASE 2/7/10: Firebase RTDB is now the primary live-state publisher.
+    # init_firebase() never raises - missing/invalid credentials just leave
+    # firebase_state.available False, and FirebaseLivePublisher degrades the
+    # same way the old Supabase LiveStateAggregator did (coalesce, backoff,
+    # never replay stale state). app.live_sync.LiveStateAggregator (Supabase)
+    # is intentionally NOT bound here anymore - it remains importable for
+    # historical/back-compat reference only.
+    app.state.firebase = init_firebase(settings)
+    app.state.live_publisher = FirebaseLivePublisher(settings, app.state.firebase)
+    app.state.pipeline.bind_live_publisher(app.state.live_publisher)
+    await app.state.live_publisher.start()
 
     app.state.history = HistoryImportManager(settings, sailfish, repository)
     await app.state.history.start()
@@ -258,8 +269,9 @@ async def lifespan(app: FastAPI):
     await app.state.archive.shutdown()
     await app.state.tracker_monitor.shutdown()
     await app.state.history.shutdown()
-    await app.state.live_sync.shutdown()
+    await app.state.live_publisher.shutdown()
     await app.state.pipeline.shutdown()
+    shutdown_firebase(app.state.firebase)
     await sailfish.close()
     await repository.close()
 
@@ -299,6 +311,8 @@ async def health_status() -> dict[str, Any]:
         if health_state.supabase_last_error_at else None,
         "bootstrap_complete": health_state.bootstrap_complete,
         "local_postgres": "available" if pipeline.local_db.available else "unavailable",
+        "firebase_available": app.state.firebase.available,
+        "firebase_init_error": app.state.firebase.init_error,
         "telemetry": pipeline.status(),
     }
 
@@ -448,11 +462,13 @@ async def race_track(
     resolution: str = "raw",
     max_points: int = 2000,
     team_cd: str | None = None,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_race_access),
 ) -> dict[str, Any]:
-    """PHASE 9: reads local Postgres, never Supabase - this is the history/
-    replay path, decoupled from live-state publishing so a large query here
-    can never add latency to the live pipeline."""
+    """PHASE 9/14: reads local Postgres, never Supabase - this is the
+    history/replay path, decoupled from live-state publishing so a large
+    query here can never add latency to the live pipeline. Auth is Firebase
+    ID token + race-scoped RTDB grant (require_race_access), not the
+    Supabase-JWT require_admin used by the SailFish control endpoints."""
     _validate_resolution(resolution)
     points = await app.state.pipeline.local_db.fetch_track(
         race_cd,
@@ -473,7 +489,7 @@ async def athlete_track(
     to_ms: int | None = None,
     resolution: str = "raw",
     max_points: int = 5000,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_race_access),
 ) -> dict[str, Any]:
     _validate_resolution(resolution)
     points = await app.state.pipeline.local_db.fetch_track(
@@ -494,7 +510,7 @@ async def race_replay(
     to_ms: int | None = None,
     resolution: str = "5s",
     max_points: int = 2000,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_race_access),
 ) -> dict[str, Any]:
     """Multi-team replay: same downsampled read, defaults to a coarser
     resolution than /track since replay renders every boat at once."""

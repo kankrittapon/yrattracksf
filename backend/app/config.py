@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     supabase_retry_min_seconds: float = 1.0
     supabase_retry_max_seconds: float = 60.0
 
+    # Firebase: Auth (identity) + Realtime Database (live state only - never
+    # full telemetry history, see app/firebase_live.py). Admin SDK looks for
+    # GOOGLE_APPLICATION_CREDENTIALS itself if firebase_credentials_path is
+    # unset, so both the explicit path and the standard env var work.
+    firebase_project_id: str = ""
+    firebase_database_url: str = ""
+    firebase_credentials_path: str = ""
+    firebase_live_sync_interval_ms: int = 350
+    firebase_retry_min_seconds: float = 1.0
+    firebase_retry_max_seconds: float = 60.0
+
     @field_validator("local_database_url", mode="after")
     @classmethod
     def default_local_database_url(cls, value: str, info: Any) -> str:

@@ -257,12 +257,19 @@ class LocalTelemetryWriter:
         params.append(max_points)
         limit_idx = len(params)
 
+        # Includes relative_signed_degree/relative_angle_degree/
+        # upwind_vmg_knots/vmc_knots - the frontend's replay chart and CSV
+        # export need these (see race-dashboard.tsx exportCsv/readings),
+        # and they exist on this table (archive_schema.sql), so they must
+        # not be silently dropped here.
         if bucket_seconds > 0:
             query = f"""
                 select distinct on (team_cd, bucket)
                     team_cd, source,
                     (captured_at_ms / ({bucket_seconds} * 1000)) as bucket,
-                    captured_at_ms, sog_knots, cog_degree, latitude, longitude, rank, phase
+                    captured_at_ms, sog_knots, cog_degree, latitude, longitude,
+                    relative_signed_degree, relative_angle_degree, upwind_vmg_knots,
+                    vmc_knots, rank, phase
                 from telemetry_athlete_readings
                 where {where}
                 order by team_cd, bucket, captured_at_ms desc
@@ -271,7 +278,8 @@ class LocalTelemetryWriter:
         else:
             query = f"""
                 select team_cd, source, captured_at_ms, sog_knots, cog_degree,
-                       latitude, longitude, rank, phase
+                       latitude, longitude, relative_signed_degree, relative_angle_degree,
+                       upwind_vmg_knots, vmc_knots, rank, phase
                 from telemetry_athlete_readings
                 where {where}
                 order by captured_at_ms asc

@@ -1,0 +1,47 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "live": {
+      "$raceId": {
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('racePermissions').child(auth.uid).child($raceId).val() === true)",
+        ".write": false,
+        "athletes": {
+          "$teamId": {
+            ".validate": "newData.hasChildren(['capturedAtMs', 'updatedAt'])"
+          }
+        },
+        "wind": {
+          "$instrumentId": {
+            ".validate": "newData.hasChildren(['capturedAtMs', 'updatedAt'])"
+          }
+        }
+      }
+    },
+
+    "raceStatus": {
+      "$raceId": {
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('racePermissions').child(auth.uid).child($raceId).val() === true)",
+        ".write": false
+      }
+    },
+
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false,
+        "role": {
+          ".validate": "newData.isString() && (newData.val() === 'admin' || newData.val() === 'coach' || newData.val() === 'viewer')"
+        }
+      }
+    },
+
+    "racePermissions": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    }
+  }
+}

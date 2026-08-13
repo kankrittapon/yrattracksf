@@ -28,12 +28,12 @@ async def test_local_db_start_is_a_safe_noop_without_a_configured_url() -> None:
     assert pipeline.local_db.pool is None
 
 
-def test_ingest_never_touches_supabase_or_live_sync_directly() -> None:
+def test_ingest_never_touches_supabase_or_live_publisher_directly() -> None:
     """PHASE 3/13.2: normalized readings must be accepted and queued
     independent of Supabase/live_sync state - ingest_athlete does not await
     anything Supabase-related, so a Supabase outage cannot block it."""
     pipeline = TelemetryPipeline(_settings())
-    assert pipeline.live_sync is None  # not bound yet - must not matter
+    assert pipeline.live_publisher is None  # not bound yet - must not matter
 
     accepted = pipeline.ingest_athlete({
         "race_cd": "race-1", "team_cd": "team-1", "captured_at_ms": 1000,
@@ -64,11 +64,11 @@ def test_dropped_packets_are_counted_when_queue_full() -> None:
     assert pipeline.metrics.dropped_normalized_total == 1
 
 
-def test_status_reports_queue_and_local_db_and_live_sync() -> None:
+def test_status_reports_queue_and_local_db_and_live_publisher() -> None:
     pipeline = TelemetryPipeline(_settings())
 
     status = pipeline.status()
 
     assert "queue" in status
     assert "local_db" in status
-    assert status["live_sync"] is None
+    assert status["live_publisher"] is None

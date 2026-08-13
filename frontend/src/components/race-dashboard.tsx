@@ -8,12 +8,16 @@ import {
   Radio, RefreshCw, RotateCcw, ShieldCheck, SlidersHorizontal, Square, Users, Wind,
 } from "lucide-react";
 import {createClient} from "@/lib/supabase/client";
+import {getFirebaseDatabase} from "@/lib/firebase";
+import {getFirebaseIdToken} from "@/lib/firebase-auth";
+import {onValue, ref} from "firebase/database";
 import {bangkokDateTime, bangkokTime, directionName, freshness, mapErrorMessage, number} from "@/lib/format";
 import {useVisibleInterval} from "@/lib/use-visible-interval";
 import {ReasonDialog} from "@/components/reason-dialog";
 import type {
-  AthleteState, Collector, HistoryImport, Match, Race, Section, Team, WindState,
+  AthleteState, Collector, FirebaseLiveAthlete, FirebaseLiveWind, HistoryImport, Match, Race, Section, Team, WindState,
 } from "@/types/dashboard";
+import {mapFirebaseAthlete, mapFirebaseWind} from "@/types/dashboard";
 
 interface QualityEvent {
   id: number;
@@ -122,17 +126,16 @@ export function RaceDashboard({section}: {section: Section}) {
       return;
     }
     const {data: {user}} = await supabase.auth.getUser();
-    const [teamResult, athleteResult, windResult, collectorResult, qualityResult, profileResult] = await Promise.all([
+    // live_athlete_state/live_wind_state are no longer read directly from
+    // Supabase here - see the Firebase RTDB listener effect below, which
+    // owns `athletes`/`wind` state for the currently selected race.
+    const [teamResult, collectorResult, qualityResult, profileResult] = await Promise.all([
       supabase.from("teams").select("*").eq("race_cd", selected),
-      supabase.from("live_athlete_state").select("*").eq("race_cd", selected).order("captured_at_ms", {ascending: false}),
-      supabase.from("live_wind_state").select("*").eq("race_cd", selected).order("captured_at_ms", {ascending: false}).limit(1).maybeSingle(),
       supabase.from("collector_status").select("*").eq("race_cd", selected).maybeSingle(),
       supabase.from("data_quality_events").select("*").eq("race_cd", selected).order("created_at", {ascending: false}).limit(30),
       user ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : Promise.resolve({data: null}),
     ]);
     setTeams((teamResult.data || []) as Team[]);
-    setAthletes((athleteResult.data || []) as AthleteState[]);
-    setWind((windResult.data || null) as WindState | null);
     setCollector((collectorResult.data || null) as Collector | null);
     setQuality((qualityResult.data || []) as QualityEvent[]);
     setRole(profileResult.data?.role || "viewer");
@@ -141,20 +144,8 @@ export function RaceDashboard({section}: {section: Section}) {
 
   useEffect(() => { void load(); }, [load]);
 
-  // แทนที่จะ reload ทั้งหมด (races+teams+athletes+wind+collector+quality+profile) ทุกครั้งที่มี event
+  // แทนที่จะ reload ทั้งหมด (races+teams+collector+quality+profile) ทุกครั้งที่มี event
   // อัปเดตเฉพาะตารางที่เปลี่ยนจริง ลดภาระตอนแข่งจริงที่ event มาถี่ระดับวินาที
-  const reloadAthletes = useCallback(async () => {
-    if (!raceCd) return;
-    const supabase = createClient();
-    const {data} = await supabase.from("live_athlete_state").select("*").eq("race_cd", raceCd).order("captured_at_ms", {ascending: false});
-    setAthletes((data || []) as AthleteState[]);
-  }, [raceCd]);
-  const reloadWind = useCallback(async () => {
-    if (!raceCd) return;
-    const supabase = createClient();
-    const {data} = await supabase.from("live_wind_state").select("*").eq("race_cd", raceCd).order("captured_at_ms", {ascending: false}).limit(1).maybeSingle();
-    setWind((data || null) as WindState | null);
-  }, [raceCd]);
   const reloadCollector = useCallback(async () => {
     if (!raceCd) return;
     const supabase = createClient();
@@ -168,17 +159,47 @@ export function RaceDashboard({section}: {section: Section}) {
     setLiveChannelHealthy(false);
     const supabase = createClient();
     const channel = supabase.channel(`live:${raceCd}`)
-      .on("postgres_changes", {event: "*", schema: "public", table: "live_athlete_state", filter: `race_cd=eq.${raceCd}`}, () => void reloadAthletes())
-      .on("postgres_changes", {event: "*", schema: "public", table: "live_wind_state", filter: `race_cd=eq.${raceCd}`}, () => void reloadWind())
       .on("postgres_changes", {event: "*", schema: "public", table: "collector_status", filter: `race_cd=eq.${raceCd}`}, () => void reloadCollector())
       .subscribe((status) => setLiveChannelHealthy(status === "SUBSCRIBED"));
     return () => { void supabase.removeChannel(channel); };
-  }, [raceCd, reloadAthletes, reloadWind, reloadCollector]);
+  }, [raceCd, reloadCollector]);
 
-  // สำรองไว้เผื่อ Realtime ต่อไม่ติด (เช่นเครือข่ายบล็อก websocket) — poll เฉพาะตอน channel ไม่ healthy เท่านั้น
+  // Live athlete/wind state: Firebase RTDB, narrowly scoped to /live/{raceId}
+  // (PHASE 12) - never subscribes to the /live root. One listener per node,
+  // torn down and re-subscribed whenever raceCd changes so switching races
+  // never leaves a stale listener attached to the previous one.
+  useEffect(() => {
+    if (!raceCd) {
+      setAthletes([]);
+      setWind(null);
+      return;
+    }
+    const db = getFirebaseDatabase();
+    const athletesRef = ref(db, `live/${raceCd}/athletes`);
+    const windRef = ref(db, `live/${raceCd}/wind`);
+
+    const unsubscribeAthletes = onValue(athletesRef, (snapshot) => {
+      const value = (snapshot.val() || {}) as Record<string, FirebaseLiveAthlete>;
+      setAthletes(Object.entries(value).map(([teamCd, node]) => mapFirebaseAthlete(raceCd, teamCd, node)));
+    });
+    const unsubscribeWind = onValue(windRef, (snapshot) => {
+      const value = (snapshot.val() || {}) as Record<string, FirebaseLiveWind>;
+      const [instrumentCd, node] = Object.entries(value)[0] || [];
+      setWind(node ? mapFirebaseWind(raceCd, instrumentCd, node) : null);
+    });
+
+    return () => {
+      unsubscribeAthletes();
+      unsubscribeWind();
+    };
+  }, [raceCd]);
+
+  // สำรองไว้เผื่อ collector_status Realtime ต่อไม่ติด (เช่นเครือข่ายบล็อก websocket)
+  // — poll เฉพาะตอน channel ไม่ healthy เท่านั้น athletes/wind ไม่ต้อง fallback
+  // ตรงนี้อีกต่อไปเพราะเป็น Firebase RTDB listener ที่มี reconnect ของตัวเองแล้ว
   useVisibleInterval(() => {
     if (!raceCd || liveChannelHealthy) return;
-    void reloadAthletes(); void reloadWind(); void reloadCollector();
+    void reloadCollector();
   }, 3000);
 
   const auditedRace = useRef("");
@@ -275,6 +296,26 @@ async function adminRequest(path: string, init?: RequestInit) {
       "Content-Type": "application/json",
       ...(init?.headers || {}),
     },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || `HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+// PHASE 13/14: replay/history/CSV export now read from the backend's local-
+// PostgreSQL-backed APIs (/api/races/{race_cd}/...), not Supabase
+// athlete_readings directly - that table receives no new writes under the
+// local-first telemetry pipeline (see README.md "Frontend Compatibility").
+// Auth is a Firebase ID token, verified backend-side by require_race_access.
+async function historyRequest(path: string) {
+  const api = process.env.NEXT_PUBLIC_CONTROL_API_URL;
+  if (!api) throw new Error("ยังไม่ได้ตั้งค่าที่อยู่ระบบควบคุม");
+  const token = await getFirebaseIdToken();
+  if (!token) throw new Error("การเข้าสู่ระบบ Firebase หมดอายุหรือยังไม่ได้เชื่อมต่อ กรุณาเข้าสู่ระบบใหม่");
+  const response = await fetch(`${api.replace(/\/$/, "")}${path}`, {
+    headers: {Authorization: `Bearer ${token}`},
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -1032,15 +1073,13 @@ function History({race, teams, role}: {race: Race; teams: Team[]; role: string})
         });
       return;
     }
-    const supabase = createClient();
-    void supabase.from("athlete_readings")
-      .select("race_cd,team_cd,captured_at_ms,sog_knots,cog_degree,latitude,longitude,relative_signed_degree,relative_angle_degree,upwind_vmg_knots,vmc_knots,created_at")
-      .eq("race_cd", race.race_cd)
-      .eq("team_cd", selectedTeam)
-      .order("captured_at_ms", {ascending: true})
-      .limit(10000)
-      .then(({data}) => {
-        setReadings(((data || []) as unknown as AthleteState[]).map((row) => ({...row, updated_at: (row as unknown as {created_at: string}).created_at})));
+    void historyRequest(`/api/races/${race.race_cd}/athletes/${selectedTeam}/track?resolution=raw&max_points=10000`)
+      .then((body: {points: AthleteState[]}) => {
+        setReadings((body.points || []).map((row) => ({...row, updated_at: row.updated_at || new Date(row.captured_at_ms).toISOString()})));
+        setCursor(0);
+      })
+      .catch(() => {
+        setReadings([]);
         setCursor(0);
       });
   }, [race.race_cd, race.archived_at, selectedTeam]);
@@ -1065,12 +1104,15 @@ function History({race, teams, role}: {race: Race; teams: Team[]; role: string})
           .catch(() => []) as Promise<Record<string, unknown>[]>));
       rows = perTeam.flat();
     } else {
-      const {data} = await supabase.from("athlete_readings")
-        .select("team_cd,captured_at_ms,sog_knots,cog_degree,latitude,longitude,relative_signed_degree,relative_angle_degree,upwind_vmg_knots,vmc_knots")
-        .eq("race_cd", race.race_cd)
-        .order("captured_at_ms")
-        .limit(100000);
-      rows = data || [];
+      // PHASE 13: bounded request (max 5000 rows, backend-enforced cap) -
+      // not the previous unbounded-up-to-100k Supabase query. For very
+      // long/high-frequency races this trades export completeness for
+      // never sending millions of points in one call; per-team export via
+      // /athletes/{team_cd}/track (used by the replay view above) remains
+      // available for full-resolution single-team data.
+      const body = await historyRequest(`/api/races/${race.race_cd}/track?resolution=raw&max_points=5000`)
+        .catch(() => ({points: []})) as {points: Record<string, unknown>[]};
+      rows = body.points || [];
     }
     const columns = ["team_cd","captured_at_ms","sog_knots","cog_degree","latitude","longitude","relative_signed_degree","relative_angle_degree","upwind_vmg_knots","vmc_knots"];
     const csv = [columns.join(","), ...rows.map((row) => columns.map((key) => JSON.stringify((row as Record<string, unknown>)[key] ?? "")).join(","))].join("\n");

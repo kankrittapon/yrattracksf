@@ -32,6 +32,18 @@ from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api/hawkcast", tags=["hawkcast-bridge"])
 TOKEN = os.getenv("HAWKCAST_BRIDGE_TOKEN", "")
+if not TOKEN:
+    # Fail closed, not open: an unset token used to mean "accept every
+    # request unauthenticated" (see _check_token below, previously
+    # `if TOKEN and received != TOKEN`). That was found during a production
+    # validation session - the systemd unit had never actually set this
+    # variable. Refuse to start rather than silently serve an unauthenticated
+    # ingest endpoint.
+    raise RuntimeError(
+        "HAWKCAST_BRIDGE_TOKEN is not set - refusing to start with an "
+        "unauthenticated ingest endpoint. Set HAWKCAST_BRIDGE_TOKEN to a "
+        "strong random secret before starting this service."
+    )
 ARCHIVE = Path(os.getenv("HAWKCAST_BRIDGE_ARCHIVE", "./data/hawkcast-bridge.jsonl"))
 LOCK = threading.Lock()
 
@@ -55,7 +67,11 @@ class BridgeItem(BaseModel):
 
 
 def _check_token(received: str | None) -> None:
-    if TOKEN and received != TOKEN:
+    # Defense in depth: TOKEN is guaranteed non-empty by the module-load
+    # guard above, but an explicit unconditional comparison (rather than
+    # `if TOKEN and ...`) means this function can never be accidentally
+    # made permissive again by a future edit that removes that guard.
+    if received != TOKEN:
         raise HTTPException(status_code=401, detail="invalid bridge token")
 
 

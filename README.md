@@ -52,6 +52,113 @@ pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Lo
   Local PostgreSQL ก่อนเป็นอันดับแรก — ไม่เขียนตรงไป Supabase ต่อ packet อีกต่อไป
 - หน้า `/public` อ่านเฉพาะข้อมูลที่อนุญาตผ่าน Supabase RPC และไม่แสดงพิกัดเรือ
 
+## สถาปัตยกรรม Firebase (การย้ายจาก Supabase live path)
+
+**สถานะ: implement บางส่วน** — โค้ด backend/RTDB schema/security rules เสร็จและมี test
+ครบ แต่ frontend auth ยังเป็นแบบ **คู่ขนาน** (dual sign-in) ไม่ใช่การแทนที่ทั้งหมด และ
+ยังไม่มี Firebase project ที่ตั้งค่าจริงให้ทดสอบ end-to-end (ดู "Supabase Dependency
+Audit" และ "Production Readiness" ด้านล่างสำหรับสิ่งที่ยังไม่เสร็จ)
+
+```text
+Firebase
+├── Auth        — ยืนยันตัวตน (ID token ตรวจฝั่ง backend ด้วย Admin SDK)
+└── RTDB        — live-state เท่านั้น: /live/{raceId}/athletes|wind, /raceStatus/{raceId}
+
+ai-brain PostgreSQL (sailfish_archive_postgres)
+├── raw_frames                    — raw telemetry ทุก packet
+├── telemetry_athlete_readings    — normalized telemetry ทุก packet (source: sailfish|hawkcast)
+├── telemetry_wind_readings
+└── history/replay                — /api/races/{race_cd}/track, /athletes/{team_cd}/track, /replay
+
+FastAPI (backend/app/)
+├── telemetry_pipeline.py  — ingest queue → local_db + live_publisher
+├── firebase_live.py       — coalescing publisher → Firebase RTDB (แทน live_sync.py เดิม)
+├── firebase_auth.py       — require_firebase_user / require_race_access
+├── firebase_init.py       — safe degraded-mode Firebase Admin init
+└── health/status          — firebase_available, supabase_available, queue/pending metrics
+
+Vercel Frontend
+└── ใช้ Firebase Auth (เพิ่มเติม, คู่ขนานกับ Supabase session) + Firebase RTDB listener
+    สำหรับ live + backend history API สำหรับ replay/CSV — ไม่ใช้ Supabase athlete_readings
+    โดยตรงอีกต่อไปสำหรับรอบใหม่
+
+Supabase
+└── legacy / migration source — ดู "Supabase Dependency Audit" ด้านล่าง
+```
+
+### เหตุผลของการย้าย (Incident rationale)
+
+Telemetry ความถี่สูงต้อง**ไม่ใช้ cloud SQL เป็นที่เก็บ raw storage แบบไม่จำกัดอีก**
+— นี่คือสาเหตุโดยตรงของเหตุการณ์ Supabase resource exhaustion ก่อนหน้านี้ (ดู
+"Common Telemetry Pipeline" ด้านล่างสำหรับรายละเอียดทางเทคนิคเต็ม) Firebase RTDB
+ในสถาปัตยกรรมนี้เก็บเฉพาะ **live state ปัจจุบัน** (จำนวนแถวคงที่ตามจำนวนนักกีฬา/รอบที่
+active) ไม่ใช่ history — หลักการเดียวกับที่ใช้ตอนย้าย Supabase live path เดิม
+
+### Firebase RTDB Schema
+
+```
+/live/{raceId}/athletes/{teamId}
+    lat, lon, speed, heading, rank, deviceId, source, capturedAtMs, updatedAt
+/live/{raceId}/wind/{instrumentId}
+    speed, heading, lat, lon, capturedAtMs, updatedAt
+/raceStatus/{raceId}
+    updatedAt, active, source, athleteCount
+/users/{uid}
+    role (admin|coach|viewer)
+/racePermissions/{uid}/{raceId}
+    true   — per-race grant, checked by require_race_access
+```
+
+ไม่มี full GPS history, raw frame, หรือ replay chunk ใน RTDB — ตาราง `/live/*` เป็น
+โหนดที่ overwrite ทับด้วยค่าล่าสุดเท่านั้น (`backend/app/firebase_live.py`, coalescing
+เหมือน `live_sync.py` เดิมที่เขียนไป Supabase — ตอนนี้เขียนไป RTDB แทน หนึ่ง multi-location
+`.update()` ต่อรอบ publish ไม่ใช่หนึ่ง call ต่อนักกีฬา)
+
+### Security Rules
+
+`firebase/database.rules.json` (+ `firebase/firebase.json` สำหรับ `firebase deploy`):
+
+- `.read`/`.write` เป็น `false` ที่ root — ปฏิเสธ default
+- Client **เขียนไม่ได้เลย** ทุกโหนด (`.write: false` ทุกที่) — เขียนได้เฉพาะ Admin SDK
+  ฝั่ง backend ซึ่ง bypass rules โดยธรรมชาติ
+- อ่าน `/live/{raceId}` และ `/raceStatus/{raceId}` ต้อง `auth != null` **และ** เป็น
+  `role=admin` หรือมี `racePermissions/{uid}/{raceId} == true` — ไม่ใช้ `auth != null`
+  แบบเปิดกว้างทั้งหมด
+- ทดสอบด้วย static structural test (`backend/tests/test_firebase_rtdb_rules.py`) —
+  **ไม่ใช่** Firebase Local Emulator Suite (ไม่มี Node.js/firebase-tools ในสภาพแวดล้อม
+  Python-only session นี้) แนะนำให้รัน `firebase emulators:start --only database` จริง
+  ก่อนขึ้น production
+
+### Authorization Model
+
+- Coarse role ผ่าน custom claim/token field `role` (`admin`|`coach`|`viewer`) —
+  `require_firebase_user` อ่านจาก decoded ID token
+- Per-race grant ผ่าน RTDB node `racePermissions/{uid}/{raceId}` — `require_race_access`
+  เช็ค: admin ผ่านเสมอ, role อื่นต้องมี grant ตรงกับ `race_cd` ที่ขอ ไม่เชื่อ `race_cd`
+  จาก client โดยไม่ตรวจ
+
+### Backend Live Publisher (`app/firebase_live.py`)
+
+เหมือน `LiveStateAggregator` เดิม (Supabase) ทุกประการในแง่ design: coalesce ต่อ
+`(race_cd, team_cd)`/`(race_cd, wind_instrument_cd)` ในหน่วยความจำ, publish ทุก
+`FIREBASE_LIVE_SYNC_INTERVAL_MS` (default 350ms), ส่งเฉพาะค่าล่าสุด, ไม่สะสม backlog
+เมื่อ Firebase ล่ม, เมื่อกลับมาส่งเฉพาะสถานะปัจจุบัน `app.live_sync.LiveStateAggregator`
+(Supabase) **ยังอยู่ในโค้ดเพื่ออ้างอิงย้อนหลัง แต่ไม่ถูกเรียกใช้ใน primary runtime path
+อีกต่อไป** (`main.py` ไม่ bind มันแล้ว) migration
+`supabase/migrations/202608130001_live_state_decouple_from_readings.sql` จาก session
+ก่อนหน้ายังอยู่ในระบบเพื่อความเข้ากันได้ย้อนหลัง แต่**ไม่บล็อก startup การ production
+อีกต่อไป**เพราะ live path ไม่ได้พึ่งพา Supabase live_athlete_state/live_wind_state แล้ว
+
+### Firebase Degraded Mode
+
+เหมือน Supabase degraded mode ทุกประการ: `init_firebase()` ไม่ raise เมื่อ credentials
+หาย — backend เริ่มทำงานได้ปกติ, `firebase_available=False`, telemetry ยัง ingest ได้
+ตามปกติ (ทดสอบจริงบน container: ทั้ง Supabase และ Firebase down พร้อมกัน backend ยัง
+`healthy`, `RestartCount: 0`) `/health/status` เพิ่มฟิลด์ `firebase_available`,
+`firebase_init_error`, และใน `telemetry.live_publisher`: `firebase_errors_total`,
+`firebase_last_success`, `firebase_live_sync_latency_ms`, `pending_live_keys`,
+`degraded`
+
 ## ส่วนไหนใช้งานอยู่
 
 | ตำแหน่ง | สถานะ | หน้าที่ |
@@ -320,15 +427,22 @@ Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
   SailFish collector) พร้อม header `HAWKCAST_YRAT_TOKEN`
 - **ห้าม publish ค่า token จริง** ของ `HAWKCAST_INTERNAL_TOKEN` / `HAWKCAST_YRAT_TOKEN`
   ที่ไหนก็ตาม — ตรวจด้วย `hmac.compare_digest` ฝั่ง backend (`backend/app/hawkcast.py`)
-- **พบระหว่าง validation:** ตัว Bridge เอง (`hawkcast-bridge-v2.1/hawkcast_bridge.py`)
-  อ่าน token จาก `HAWKCAST_BRIDGE_TOKEN` (ใช้ตรวจ request จาก Extension เข้า Bridge —
-  คนละตัวกับ `HAWKCAST_YRAT_TOKEN` ที่ Bridge ใช้ยิงเข้า Backend) แต่ตัวแปรนี้ **ไม่มีอยู่**
-  ใน `/etc/systemd/system/hawkcast-bridge.service` เลย มีเพียงบรรทัด `Environment=`
-  ที่ผิดรูป (ค่า bare token ไม่มี `KEY=` นำหน้า ซึ่งน่าจะเป็นบรรทัดนี้ที่หลุดคำนำหน้าไป
-  แต่ไม่สามารถยืนยันได้ 100%) เพราะโค้ดอ่าน `os.getenv("HAWKCAST_BRIDGE_TOKEN", "")` และ
-  ตรวจแบบ `if TOKEN and received != TOKEN` — เมื่อไม่ได้ตั้งค่า `TOKEN` จะเป็นค่าว่าง
-  และ**การตรวจ token ที่ endpoint ของ Bridge เองจะถูกข้ามไปโดยสิ้นเชิง** (accept ทุก
-  request แม้ไม่มี token ถูกต้อง) — ต้องแก้ก่อนเปิด `hawkcast-bridge` จริง
+- **แก้แล้ว (fail-closed):** `hawkcast-bridge-v2.1/hawkcast_bridge.py` เดิมตรวจ token
+  แบบ `if TOKEN and received != TOKEN` — เมื่อ `HAWKCAST_BRIDGE_TOKEN` ว่าง การตรวจถูก
+  ข้ามไปทั้งหมด (accept ทุก request) ตอนนี้แก้เป็น **fail-closed**: โมดูลจะ `raise
+  RuntimeError` ทันทีตอน import ถ้า `HAWKCAST_BRIDGE_TOKEN` ว่าง (service จะ start
+  ไม่ได้เลยแทนที่จะ start แล้ว accept ทุก request แบบเดิม) และ `_check_token` เปลี่ยนเป็น
+  เทียบตรงแบบไม่มีเงื่อนไข (`received != TOKEN`) เพื่อไม่ให้กลับไปเป็นแบบเดิมได้อีกถ้ามีคน
+  แก้ guard ออกในอนาคต — ยืนยันแล้วด้วย import test ทั้งสองทาง (ไม่มี token → fail,
+  มี token → import สำเร็จ)
+- บรรทัด `Environment=` ที่ผิดรูปใน `/etc/systemd/system/hawkcast-bridge.service`
+  (bare value ไม่มี `KEY=` นำหน้า) **ยังไม่ได้แก้ในไฟล์จริง** — session นี้ไม่มี sudo/TTY
+  ให้แก้ไฟล์ระบบได้ เตรียมสคริปต์ไว้ให้ operator รันเองที่ `tools/fix-hawkcast-bridge-token.sh`
+  (`sudo tools/fix-hawkcast-bridge-token.sh`) — สคริปต์ลบบรรทัดที่ผิดรูป, generate
+  `HAWKCAST_BRIDGE_TOKEN` ใหม่แบบสุ่ม (ไม่ reuse ค่าเดิมที่ไม่แน่ใจว่ายังปลอดภัยหรือไม่),
+  เขียนเข้า systemd unit, และไม่ print ค่า token เลย ต้องรันสคริปต์นี้ + ตั้งค่า token
+  เดียวกันฝั่ง Extension ก่อนจะ start `hawkcast-bridge` ได้จริง (ตอนนี้ start ไม่ได้อยู่แล้ว
+  เพราะ fail-closed guard ด้านบน)
 - Reading จาก Hawkcast ถูก normalize แล้วเข้า pipeline เดียวกับ SailFish
   (`pipeline.ingest_athlete(...)`, มีคอลัมน์ `source="hawkcast"`) — metadata
   (`matches`/`races`/`teams`/`devices`) ยัง upsert ตรงไป Supabase เหมือนเดิมเพราะเป็น
@@ -461,6 +575,12 @@ Supabase ต้องเปิด extension `pg_cron` ก่อนรัน clea
 | `LOCAL_RAW_RETENTION_DAYS` | อายุสูงสุดของ `raw_frames` (default 14 วัน) |
 | `SUPABASE_RAW_MESSAGES_ENABLED` | เปิด/ปิดการ mirror raw frame ไป Supabase `raw_messages` เพิ่มเติม (default `false`) |
 | `SUPABASE_RETRY_MIN_SECONDS`, `SUPABASE_RETRY_MAX_SECONDS` | ช่วง exponential backoff สำหรับ retry เมื่อ Supabase ใช้งานไม่ได้ |
+| `FIREBASE_PROJECT_ID` | Firebase project ID (`tracker-e732d`) — PUBLIC ค่านี้เอง แต่ backend ยังต้องมี credential แยก |
+| `FIREBASE_DATABASE_URL` | URL ของ Realtime Database instance |
+| `FIREBASE_CREDENTIALS_PATH` | **SECRET (path เท่านั้น)** path บน `ai-brain` ไปยัง service-account JSON — ห้าม commit ไฟล์นี้ |
+| `GOOGLE_APPLICATION_CREDENTIALS` | ทางเลือกมาตรฐานแทน `FIREBASE_CREDENTIALS_PATH` — Admin SDK อ่านเองถ้า `FIREBASE_CREDENTIALS_PATH` ว่าง |
+| `FIREBASE_LIVE_SYNC_INTERVAL_MS` | ความถี่ publish live state ไป Firebase RTDB (default 350ms) |
+| `FIREBASE_RETRY_MIN_SECONDS`, `FIREBASE_RETRY_MAX_SECONDS` | ช่วง exponential backoff สำหรับ retry เมื่อ Firebase ใช้งานไม่ได้ |
 
 ### Frontend: Vercel หรือ `frontend/.env.local`
 
@@ -472,9 +592,19 @@ Supabase ต้องเปิด extension `pg_cron` ก่อนรัน clea
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | publishable/anon key สำหรับ Browser |
 | `NEXT_PUBLIC_CONTROL_API_URL` | Tailscale Serve HTTPS URL ของ `ai-brain` |
 | `NEXT_PUBLIC_APP_NAME` | ชื่อแอป |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | **PUBLIC** Firebase Web SDK config — ปลอดภัยที่จะ expose ใน browser bundle |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | **PUBLIC** `tracker-e732d.firebaseapp.com` |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | **PUBLIC** `tracker-e732d` |
+| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | **PUBLIC** `tracker-e732d.firebasestorage.app` |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | **PUBLIC** `102964890397` |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | **PUBLIC** `1:102964890397:web:f6f64a56c6dc0820d2eff4` |
+| `NEXT_PUBLIC_FIREBASE_DATABASE_URL` | **PUBLIC** URL ของ Realtime Database instance |
 
 ตัวแปรที่ขึ้นต้น `NEXT_PUBLIC_` ถูกส่งไป Browser ห้ามใส่ service-role key,
-SailFish password หรือ secret ใด ๆ
+SailFish password, Firebase service-account JSON หรือ secret ใด ๆ — Firebase Web SDK
+config (`apiKey` รวมอยู่ด้วย) เป็น public application config ตามมาตรฐานของ Firebase
+เอง ไม่ใช่ secret (ตรวจสอบสิทธิ์จริงเกิดที่ Firebase Auth/RTDB security rules ไม่ใช่
+การซ่อนค่านี้)
 
 ## ติดตั้ง Backend บน ai-brain
 
@@ -601,6 +731,78 @@ pytest -q
 
 หากข้อมูลหายหรือ decoder ไม่รู้จัก payload ให้ใช้
 `sailfish-inspector-extension/` จับ log ใหม่ แล้วเพิ่ม fixture/test ก่อนแก้ decoder
+
+## Firebase Manual Setup Required (Operator Steps)
+
+สิ่งที่ต้องทำเองใน Firebase Console — **ยังไม่มีขั้นตอนใดทำอัตโนมัติในโค้ด**:
+
+1. เปิด Authentication provider ที่ต้องการ (Email/Password อย่างน้อย — ตรงกับที่
+   `frontend/src/app/login/page.tsx` ใช้อยู่ตอนนี้)
+2. สร้าง/เปิดใช้ Realtime Database (เลือก region ให้เหมาะสม — ใกล้ ai-brain/ผู้ใช้งานหลัก)
+3. Deploy `firebase/database.rules.json` (`firebase deploy --only database` จาก
+   `firebase/` หลังติดตั้ง `firebase-tools` และ `firebase login`)
+4. สร้าง Service Account / Admin SDK credential (Project Settings → Service Accounts →
+   Generate new private key) — **ห้าม commit ไฟล์ JSON นี้เข้า git เด็ดขาด**
+5. วางไฟล์ credential ไว้บน `ai-brain` ในตำแหน่งปลอดภัย (เช่น `/secure/path/` นอก
+   repository, permission จำกัดเฉพาะ user ที่รัน backend)
+6. ตั้ง `FIREBASE_CREDENTIALS_PATH` (หรือ `GOOGLE_APPLICATION_CREDENTIALS`) ใน
+   `backend/.env` ให้ชี้ไปที่ไฟล์นั้น พร้อม `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`
+7. เพิ่ม Frontend public config (`NEXT_PUBLIC_FIREBASE_*`) ใน Vercel environment
+   variables — ค่าพวกนี้เป็น public config ปลอดภัยที่จะ expose ในบราวเซอร์
+8. สำหรับผู้ใช้แต่ละคน: สร้าง Firebase Auth user (อีเมล/รหัสผ่านเดียวกับที่ใช้ใน
+   Supabase — จำเป็นเพราะหน้า login ปัจจุบัน sign-in ทั้งสองระบบพร้อมกัน ดู
+   "สถาปัตยกรรม Firebase" ด้านบน) และตั้ง custom claim/token field `role` และโหนด
+   `racePermissions/{uid}/{raceId}` สำหรับ coach ที่ต้องเข้าถึงเฉพาะบางรอบ — **ยังไม่มี
+   เครื่องมือ/หน้า Admin สำหรับตั้งค่าพวกนี้ในโค้ดตอนนี้** ต้องทำผ่าน Firebase Console/
+   Admin SDK script เอง
+
+ห้ามเปิดเผย service-account JSON ที่ไหนก็ตาม รวมถึงห้ามส่งให้ Coach/ผู้ใช้ทั่วไปเด็ดขาด —
+เฉพาะ backend บน `ai-brain` เท่านั้นที่ควรถือไฟล์นี้
+
+## Supabase Dependency Audit
+
+ตรวจสอบจากซอร์สโค้ดจริง ณ session ที่ทำการย้ายไป Firebase (ไม่ใช่การประเมินเชิงทฤษฎี):
+
+### CRITICAL — ยังบล็อกเป้าหมาย "ทำงานได้แม้ Supabase ล่ม" อยู่จริง
+
+- **รายการรอบ/ทีมในหน้า Dashboard** (`race-dashboard.tsx`'s `load()`:
+  `supabase.from("races")`, `supabase.from("teams")`) — ผู้ใช้เลือกดูรอบไหนไม่ได้เลย
+  ถ้า Supabase ตอบไม่ได้ เพราะรายการรอบทั้งหมดยังมาจาก Supabase โดยตรง **ยังไม่ได้ย้าย
+  session นี้** (Phase 11 บอกให้เลือก smallest safe change — เลือกย้าย telemetry
+  ความถี่สูงก่อน ไม่ใช่ metadata table ทั้งหมด)
+- **Admin control panel** (`/races/discover`, `/races/sync`, `/collectors/*`,
+  `/history-imports/*` — ทุก endpoint ที่ยังใช้ `require_admin` ใน `security.py`) ต้องใช้
+  Supabase JWT + `profiles` table lookup ยังไม่ได้ย้ายไป Firebase auth
+- **Metadata bootstrap writes** จาก `collector.py`/`hawkcast.py` (`matches`, `races`,
+  `teams`, `devices`, `race_classes`, `wind_instruments` upserts ไป Supabase) — รอบ/ทีม
+  ใหม่ลงทะเบียนไม่ได้ถ้า Supabase ล่ม แม้ telemetry เก็บ local ได้ปกติ
+- **หน้า Login/route protection** (`src/proxy.ts`, `(dashboard)/layout.tsx`) ยังอิง
+  Supabase session cookie เป็นหลักสำหรับการเข้าหน้า Dashboard ทั้งหมด — Firebase Auth
+  ถูกเพิ่มเข้ามา**คู่ขนาน** (ดู `lib/firebase-auth.ts`) เพื่อให้มี ID token เรียก history
+  API ได้ แต่ยังไม่ได้แทนที่ระบบ session/middleware เดิม
+
+### NON-CRITICAL
+
+- `collector_status`, `data_quality_events` realtime บนหน้า Dashboard — เสื่อมสภาพ
+  (แสดงผลไม่ update) แต่ไม่บล็อกการดูข้อมูล live/history หลัก
+- `audit_logs` insert ตอน export CSV — cosmetic logging
+- `/archive/athlete-history` endpoint — ยังใช้ Supabase-sourced `archived_at` flag ใน
+  `races` table เพื่อตัดสินใจ route ไป cold-archive local Postgres หรือไม่
+
+### LEGACY
+
+- Supabase `athlete_readings`/`wind_readings` — cold-archive source ของ `ArchiveManager`
+  เดิม (แยกจาก `telemetry_athlete_readings`/`telemetry_wind_readings` ใหม่) ยังใช้งานอยู่
+  สำหรับข้อมูลเก่าก่อน refactor เท่านั้น
+- Supabase `live_athlete_state`/`live_wind_state` + migration `202608130001` — เขียน
+  ไม่ถึงอีกต่อไป (Firebase RTDB แทนแล้ว) ตารางยังอยู่เฉยๆ ไม่บล็อกอะไร ปลอดภัยที่จะทิ้งไว้
+- Supabase `raw_messages` — compat mirror ปิดโดย default (`SUPABASE_RAW_MESSAGES_ENABLED=false`)
+
+**สรุป:** เป้าหมาย "Firebase + Local PostgreSQL รองรับ login/live/telemetry/history โดย
+ไม่ต้องพึ่ง Supabase SQL" **ยังไม่บรรลุครบ** — telemetry collection/history/replay ทำได้
+แล้วจริงโดยไม่ต้องพึ่ง Supabase, แต่ **การเลือกรอบ (race selection), การเข้าหน้าเว็บ
+(login gate), และ admin control panel ยังต้องพึ่ง Supabase อยู่** สามข้อนี้คือ blocker
+ที่ชัดเจนสำหรับเป้าหมายเต็มรูปแบบ
 
 ## แผนในอนาคต (PLANNED — ยังไม่ได้ implement)
 
