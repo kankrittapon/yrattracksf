@@ -74,6 +74,17 @@ class Settings(BaseSettings):
     firebase_retry_min_seconds: float = 1.0
     firebase_retry_max_seconds: float = 60.0
 
+    # Supabase critical-dependency removal: races/teams/matches/devices/
+    # collector-control-state/history-import jobs now live in Local
+    # PostgreSQL (app/local_metadata.py). Supabase is LEGACY/OPTIONAL from
+    # here on - ArchiveManager (the one remaining component that still
+    # polls Supabase directly, to migrate pre-refactor cold telemetry out
+    # of it) is disabled by default so a down/removed Supabase project
+    # never produces retry spam in normal operation.
+    supabase_legacy_archive_enabled: bool = False
+    local_bootstrap_retry_min_seconds: float = 1.0
+    local_bootstrap_retry_max_seconds: float = 30.0
+
     @field_validator("local_database_url", mode="after")
     @classmethod
     def default_local_database_url(cls, value: str, info: Any) -> str:

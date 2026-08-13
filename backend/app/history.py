@@ -6,7 +6,7 @@ from typing import Any
 
 from .config import Settings
 from .decoder import course_to_wind, normalize_team, normalize_wind
-from .repository import Repository
+from .local_metadata import LocalRepository
 from .sailfish import SailfishClient
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ def _iso_from_ms(value: int | None) -> str | None:
 class HistoryImportManager:
     """Persist and execute delayed replay imports after SailFish marks a race finished."""
 
-    def __init__(self, settings: Settings, sailfish: SailfishClient, repository: Repository) -> None:
+    def __init__(self, settings: Settings, sailfish: SailfishClient, repository: LocalRepository) -> None:
         self.settings = settings
         self.sailfish = sailfish
         self.repository = repository

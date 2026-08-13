@@ -185,3 +185,187 @@ create table if not exists ingestion_metadata (
 -- `partition by range (received_at)` (monthly) - the id/unique-constraint
 -- shape above is compatible with that conversion without an app-level
 -- rewrite, only a table migration.
+
+-- ---------------------------------------------------------------------------
+-- Local metadata / control-plane (Supabase critical-dependency removal).
+--
+-- Ownership of races/teams/matches/devices/collector-control-state and
+-- history-import job state moves here from Supabase - app/local_metadata.py
+-- (LocalRepository) is the only thing that reads/writes these tables.
+-- Mirrors the Supabase schema's columns closely (same field names) so
+-- app/collector.py, app/hawkcast.py, app/tracker.py, and app/history.py
+-- needed only their repository dependency swapped, not their row shapes
+-- rewritten. Supabase's own copies of these tables remain untouched and
+-- are now LEGACY/OPTIONAL (see README.md "Supabase Dependency Audit").
+-- ---------------------------------------------------------------------------
+
+create table if not exists matches (
+  match_cd text primary key,
+  name text,
+  starts_at timestamptz,
+  ends_at timestamptz,
+  country text,
+  city text,
+  is_public boolean not null default false,
+  synced_at timestamptz,
+  raw_metadata jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists race_classes (
+  level_cd text primary key,
+  match_cd text not null references matches(match_cd) on delete cascade,
+  name text,
+  logo_url text,
+  public_live_enabled boolean not null default false,
+  public_history_enabled boolean not null default false,
+  raw_metadata jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create index if not exists race_classes_match_idx on race_classes (match_cd);
+
+create table if not exists races (
+  race_cd text primary key,
+  match_cd text references matches(match_cd) on delete cascade,
+  level_cd text references race_classes(level_cd) on delete set null,
+  name text,
+  rounds text,
+  group_name text,
+  sailfish_status text,
+  start_at timestamptz,
+  end_at timestamptz,
+  main_wind_instrument_cd text,
+  collection_enabled boolean not null default false,
+  tracked_at timestamptz,
+  archived_at timestamptz,
+  history_imported_at timestamptz,
+  raw_metadata jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create index if not exists races_match_idx on races (match_cd);
+create index if not exists races_status_idx on races (sailfish_status, collection_enabled);
+
+create table if not exists teams (
+  race_cd text not null references races(race_cd) on delete cascade,
+  team_cd text not null,
+  team_name text,
+  sail_no text,
+  nationality text,
+  team_area text,
+  device_cd text,
+  race_team_color text,
+  raw_metadata jsonb not null default '{}'::jsonb,
+  primary key (race_cd, team_cd)
+);
+
+create table if not exists devices (
+  race_cd text not null references races(race_cd) on delete cascade,
+  device_cd text not null,
+  device_type text not null,
+  first_seen_at timestamptz,
+  last_seen_at timestamptz,
+  raw_metadata jsonb not null default '{}'::jsonb,
+  primary key (race_cd, device_cd, device_type)
+);
+
+create table if not exists wind_instruments (
+  race_cd text not null references races(race_cd) on delete cascade,
+  wind_instrument_cd text not null,
+  name text,
+  device_cd text,
+  roll_type text,
+  is_main boolean not null default false,
+  raw_metadata jsonb not null default '{}'::jsonb,
+  primary key (race_cd, wind_instrument_cd)
+);
+
+create table if not exists collector_status (
+  race_cd text primary key references races(race_cd) on delete cascade,
+  state text not null,
+  websocket_connected boolean not null default false,
+  sailfish_status text,
+  phase_source text,
+  last_message_at timestamptz,
+  last_error text,
+  messages_received integer not null default 0,
+  normalized_readings integer not null default 0,
+  reconnects integer not null default 0,
+  token_source text,
+  token_expires_at timestamptz,
+  last_token_refresh_at timestamptz,
+  websocket_last_connected_at timestamptz,
+  websocket_last_disconnected_at timestamptz,
+  websocket_last_error text,
+  websocket_last_error_at timestamptz,
+  transport_mode text,
+  last_status_poll_error text,
+  last_status_poll_error_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists race_events (
+  id bigserial primary key,
+  race_cd text not null references races(race_cd) on delete cascade,
+  event_type text not null,
+  captured_at timestamptz not null,
+  phase text,
+  payload jsonb not null default '{}'::jsonb,
+  unique (race_cd, event_type)
+);
+
+create table if not exists data_quality_events (
+  id bigserial primary key,
+  race_cd text references races(race_cd) on delete cascade,
+  event_type text not null,
+  severity text not null,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists data_quality_events_race_idx on data_quality_events (race_cd, created_at desc);
+
+create table if not exists audit_logs (
+  id bigserial primary key,
+  actor_id text,
+  action text not null,
+  race_cd text,
+  reason text,
+  created_at timestamptz not null default now()
+);
+create index if not exists audit_logs_race_idx on audit_logs (race_cd, created_at desc);
+
+create table if not exists history_imports (
+  race_cd text primary key references races(race_cd) on delete cascade,
+  status text not null default 'pending',
+  scheduled_for timestamptz,
+  started_at timestamptz,
+  completed_at timestamptz,
+  progress_percent numeric,
+  attempts integer not null default 0,
+  last_error text,
+  athlete_readings_count integer,
+  wind_readings_count integer,
+  updated_at timestamptz not null default now()
+);
+create index if not exists history_imports_due_idx on history_imports (status, scheduled_for);
+
+create table if not exists tracker_device_state (
+  race_cd text not null references races(race_cd) on delete cascade,
+  team_cd text not null,
+  team_name text,
+  sail_no text,
+  captured_at_ms bigint,
+  signal_status text,
+  checked_at timestamptz not null default now(),
+  primary key (race_cd, team_cd)
+);
+
+create table if not exists race_tracker_status (
+  race_cd text primary key references races(race_cd) on delete cascade,
+  track_open boolean not null default false,
+  total_gps integer not null default 0,
+  online_gps integer not null default 0,
+  stale_gps integer not null default 0,
+  offline_gps integer not null default 0,
+  last_signal_at_ms bigint,
+  checked_at timestamptz not null default now()
+);

@@ -25,7 +25,7 @@ class FakePipeline:
 
 
 def _fake_request(repository, pipeline):
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(repository=repository, pipeline=pipeline)))
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(local_repository=repository, pipeline=pipeline)))
 
 
 def _gps_item(athlete_id: str = "a1", speed: float = 5.0) -> dict:

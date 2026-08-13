@@ -11,10 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from .archive import ArchiveManager
 from .collector import CollectorManager
 from .config import get_settings
-from .firebase_auth import require_race_access
+from .firebase_auth import require_firebase_admin, require_firebase_user, require_race_access
 from .firebase_init import init_firebase, shutdown_firebase
 from .firebase_live import FirebaseLivePublisher
 from .history import HistoryImportManager
+from .local_metadata import LocalRepository
 from .repository import Repository
 from .sailfish import SailfishClient
 from .telemetry_pipeline import TelemetryPipeline
@@ -29,8 +30,9 @@ from .schemas import (
     Principal,
     RaceClassVisibilityRequest,
     RaceSyncRequest,
+    SetUserRoleRequest,
 )
-from .security import control_rate_limit, public_rate_limit, require_admin, require_tailnet_source
+from .security import control_rate_limit, public_rate_limit, require_tailnet_source
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level)
@@ -49,7 +51,7 @@ def _timestamp_iso(value: Any) -> str | None:
     return datetime.fromtimestamp(numeric, UTC).isoformat()
 
 
-async def _persist_matches(repository: Repository, matches: list[dict[str, Any]]) -> None:
+async def _persist_matches(repository: LocalRepository, matches: list[dict[str, Any]]) -> None:
     rows = []
     now = datetime.now(UTC).isoformat()
     for match in matches:
@@ -69,7 +71,7 @@ async def _persist_matches(repository: Repository, matches: list[dict[str, Any]]
     await repository.upsert("matches", rows, "match_cd")
 
 
-async def _persist_races(repository: Repository, races: list[dict[str, Any]]) -> None:
+async def _persist_races(repository: LocalRepository, races: list[dict[str, Any]]) -> None:
     if not races:
         return
     first = races[0]
@@ -124,17 +126,17 @@ async def _persist_races(repository: Repository, races: list[dict[str, Any]]) ->
 
 async def _arm_race(race_cd: str, actor_id: str, reason: str) -> CollectorStatus:
     collector = app.state.collectors.get_or_create(race_cd)
-    await app.state.repository.update(
+    await app.state.local_repository.update(
         "races",
         {"collection_enabled": True, "tracked_at": datetime.now(UTC).isoformat()},
         {"race_cd": race_cd},
     )
-    await app.state.repository.audit(actor_id, "collector.arm", race_cd, reason)
+    await app.state.local_repository.audit(actor_id, "collector.arm", race_cd, reason)
     return await collector.arm()
 
 
-async def _fetch_active_races(repository: Repository) -> list[dict[str, Any]]:
-    return await repository.select(
+async def _fetch_active_races(local_repository: LocalRepository) -> list[dict[str, Any]]:
+    return await local_repository.select(
         "races",
         columns="race_cd",
         filters={"sailfish_status": "eq.50", "collection_enabled": "eq.true"},
@@ -144,25 +146,30 @@ async def _fetch_active_races(repository: Repository) -> list[dict[str, Any]]:
 async def _bootstrap_active_collectors(app: FastAPI) -> bool:
     """Fetches races that should already be collecting and arms them.
 
-    Returns True on success. Called once at startup and, if Supabase was
-    unavailable at that point, retried in the background (see
-    _bootstrap_retry_loop) so a temporary Supabase outage delays which
-    races auto-resume but never prevents the backend from serving traffic.
+    PHASE 6/10: this used to read from Supabase, which meant a temporary
+    Supabase outage delayed auto-resume and (worse) meant Supabase recovery
+    could silently auto-arm a stale race row nobody had reviewed. It now
+    reads from Local PostgreSQL, which the container's own healthcheck
+    already requires to be up - bootstrap is deterministic and local, not
+    a network round trip to a third-party cloud service. Returns True on
+    success; retried briefly in the background only to absorb a local
+    Postgres pool that hasn't finished connecting yet at the very start of
+    the process, not to wait out a cloud outage.
     """
     try:
-        active_races = await _fetch_active_races(app.state.repository)
+        active_races = await _fetch_active_races(app.state.local_repository)
     except Exception as exc:
-        logger.warning("Startup bootstrap: could not fetch active races from Supabase (%s)", exc)
-        app.state.health.record_supabase_error(exc)
+        logger.warning("Startup bootstrap: could not fetch active races from local metadata (%s)", exc)
+        app.state.health.record_local_metadata_error(exc)
         return False
-    app.state.health.record_supabase_success()
+    app.state.health.record_local_metadata_success()
     for race in active_races:
         await app.state.collectors.get_or_create(str(race["race_cd"])).arm()
     return True
 
 
 async def _bootstrap_retry_loop(app: FastAPI) -> None:
-    delay = settings.supabase_retry_min_seconds
+    delay = settings.local_bootstrap_retry_min_seconds
     while not app.state.health.bootstrap_complete:
         try:
             await asyncio.wait_for(app.state.bootstrap_stop.wait(), timeout=delay)
@@ -171,49 +178,62 @@ async def _bootstrap_retry_loop(app: FastAPI) -> None:
             pass
         if await _bootstrap_active_collectors(app):
             app.state.health.bootstrap_complete = True
-            logger.info("Startup bootstrap: active-race sync recovered from Supabase")
+            logger.info("Startup bootstrap: active-race sync recovered from local metadata")
             return
-        delay = min(delay * 2, settings.supabase_retry_max_seconds)
+        delay = min(delay * 2, settings.local_bootstrap_retry_max_seconds)
 
 
 class HealthState:
-    """PHASE 1 degraded-mode health tracking - independent of any single
+    """PHASE 1/10 degraded-mode health tracking - independent of any single
     component so /health/status can report a coherent picture even when
-    Supabase, local Postgres, or both are down at once."""
+    Local PostgreSQL, Firebase, or (legacy/optional) Supabase are down."""
 
     def __init__(self) -> None:
         self.bootstrap_complete = False
-        self.supabase_last_error: str | None = None
-        self.supabase_last_error_at: datetime | None = None
-        self.supabase_last_success_at: datetime | None = None
+        self.local_metadata_last_error: str | None = None
+        self.local_metadata_last_error_at: datetime | None = None
+        self.local_metadata_last_success_at: datetime | None = None
 
-    def record_supabase_error(self, exc: Exception) -> None:
+    def record_local_metadata_error(self, exc: Exception) -> None:
         # str(exc) is empty for some exceptions (e.g. a bare TimeoutError),
         # which would otherwise leave /health/status showing "" with no clue
         # what happened - always include the exception type as a fallback.
-        self.supabase_last_error = str(exc) or f"{type(exc).__name__}"
-        self.supabase_last_error_at = datetime.now(UTC)
+        self.local_metadata_last_error = str(exc) or f"{type(exc).__name__}"
+        self.local_metadata_last_error_at = datetime.now(UTC)
 
-    def record_supabase_success(self) -> None:
-        self.supabase_last_success_at = datetime.now(UTC)
+    def record_local_metadata_success(self) -> None:
+        self.local_metadata_last_success_at = datetime.now(UTC)
 
     @property
-    def supabase_available(self) -> bool:
-        if self.supabase_last_success_at is None:
-            return self.supabase_last_error_at is None
-        if self.supabase_last_error_at is None:
+    def local_metadata_available(self) -> bool:
+        if self.local_metadata_last_success_at is None:
+            return self.local_metadata_last_error_at is None
+        if self.local_metadata_last_error_at is None:
             return True
-        return self.supabase_last_success_at >= self.supabase_last_error_at
+        return self.local_metadata_last_success_at >= self.local_metadata_last_error_at
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    repository = Repository(settings)
+    # Legacy/optional Supabase client - kept ONLY for: (a) ArchiveManager's
+    # cold-storage migration of pre-refactor Supabase telemetry, gated off
+    # by default (SUPABASE_LEGACY_ARCHIVE_ENABLED=false), and (b) the
+    # collector's optional raw_messages mirror (SUPABASE_RAW_MESSAGES_ENABLED,
+    # also off by default). Nothing on the critical runtime path uses it.
+    legacy_repository = Repository(settings)
+    local_repository = LocalRepository(settings)
     sailfish = SailfishClient(settings)
-    app.state.repository = repository
+    app.state.repository = legacy_repository
+    app.state.local_repository = local_repository
     app.state.sailfish = sailfish
     app.state.health = HealthState()
     app.state.bootstrap_stop = asyncio.Event()
+
+    # PHASE 3/4: local metadata (races/teams/matches/devices/collector
+    # control state/history-import jobs) - starts unconditionally, same as
+    # the telemetry pipeline below, since this is now the critical-path
+    # store, not Supabase.
+    await local_repository.start()
 
     # Local-PostgreSQL-first telemetry pipeline (queue -> local batch writer
     # -> live-state publisher). Starts unconditionally: local persistence
@@ -233,25 +253,29 @@ async def lifespan(app: FastAPI):
     app.state.pipeline.bind_live_publisher(app.state.live_publisher)
     await app.state.live_publisher.start()
 
-    app.state.history = HistoryImportManager(settings, sailfish, repository)
+    # PHASE 7/8: local metadata repository, not Supabase.
+    app.state.history = HistoryImportManager(settings, sailfish, local_repository)
     await app.state.history.start()
-    app.state.tracker_monitor = TrackerMonitor(settings, sailfish, repository)
+    app.state.tracker_monitor = TrackerMonitor(settings, sailfish, local_repository)
     await app.state.tracker_monitor.start()
-    app.state.archive = ArchiveManager(settings, repository)
+    # PHASE 9: legacy/optional cold-archive worker - disabled by default,
+    # see supabase_legacy_archive_enabled. Still takes the Supabase
+    # repository, since its entire job is migrating data OUT of Supabase.
+    app.state.archive = ArchiveManager(settings, legacy_repository)
     await app.state.archive.start()
 
     async def _on_race_finished(race_cd: str, race: dict[str, Any]) -> None:
         await app.state.history.schedule_after_finish(race_cd, race)
 
     app.state.collectors = CollectorManager(
-        settings, sailfish, repository, app.state.pipeline, on_finished=_on_race_finished
+        settings, sailfish, local_repository, app.state.pipeline,
+        on_finished=_on_race_finished, legacy_repository=legacy_repository,
     )
 
-    # PHASE 1: a Supabase outage during startup must not be fatal. The
-    # bootstrap query that used to run unguarded here is now best-effort;
-    # if it fails, the backend still starts in degraded mode (local
-    # telemetry collection available, live Supabase sync buffering/
-    # retrying) and a background task keeps retrying until it succeeds.
+    # PHASE 6/10: local metadata unavailability during startup must not be
+    # fatal either (mirrors the same principle Supabase degraded mode was
+    # built on) - if Local PostgreSQL's pool hasn't finished connecting yet,
+    # retry briefly in the background rather than blocking startup.
     bootstrapped = await _bootstrap_active_collectors(app)
     app.state.health.bootstrap_complete = bootstrapped
     app.state.bootstrap_retry_task = None
@@ -273,7 +297,8 @@ async def lifespan(app: FastAPI):
     await app.state.pipeline.shutdown()
     shutdown_firebase(app.state.firebase)
     await sailfish.close()
-    await repository.close()
+    await legacy_repository.close()
+    await local_repository.close()
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
@@ -294,21 +319,25 @@ async def health() -> dict[str, str]:
 
 @app.get("/health/status")
 async def health_status() -> dict[str, Any]:
-    """PHASE 1/11: enough information to answer, without reading logs,
-    whether Supabase and local Postgres are up, whether live sync is
-    keeping pace, and whether anything is being dropped."""
+    """PHASE 1/10/11: enough information to answer, without reading logs,
+    whether Local PostgreSQL and Firebase are up, whether live sync is
+    keeping pace, and whether anything is being dropped. Supabase is
+    LEGACY/OPTIONAL (PHASE 20/21) - reported as a static config-derived
+    value, never actively probed here, so a down/removed Supabase project
+    produces no health-check traffic and no retry spam of its own."""
     health_state: HealthState = app.state.health
     pipeline: TelemetryPipeline = app.state.pipeline
-    supabase_available = health_state.supabase_available
+    local_metadata_available = health_state.local_metadata_available
     return {
         "backend": "running",
-        "supabase": "available" if supabase_available else "unavailable",
-        "supabase_degraded": not supabase_available,
-        "supabase_last_success_at": health_state.supabase_last_success_at.isoformat()
-        if health_state.supabase_last_success_at else None,
-        "supabase_last_error": health_state.supabase_last_error,
-        "supabase_last_error_at": health_state.supabase_last_error_at.isoformat()
-        if health_state.supabase_last_error_at else None,
+        "local_metadata": "available" if local_metadata_available else "unavailable",
+        "local_metadata_degraded": not local_metadata_available,
+        "local_metadata_last_success_at": health_state.local_metadata_last_success_at.isoformat()
+        if health_state.local_metadata_last_success_at else None,
+        "local_metadata_last_error": health_state.local_metadata_last_error,
+        "local_metadata_last_error_at": health_state.local_metadata_last_error_at.isoformat()
+        if health_state.local_metadata_last_error_at else None,
+        "supabase": "legacy_enabled" if settings.supabase_legacy_archive_enabled else "legacy_disabled",
         "bootstrap_complete": health_state.bootstrap_complete,
         "local_postgres": "available" if pipeline.local_db.available else "unavailable",
         "firebase_available": app.state.firebase.available,
@@ -318,17 +347,17 @@ async def health_status() -> dict[str, Any]:
 
 
 @app.get("/races/discover", dependencies=[Depends(control_rate_limit)])
-async def discover_races(principal: Principal = Depends(require_admin)):
+async def discover_races(principal: Principal = Depends(require_firebase_admin)):
     matches = await app.state.sailfish.discover_races()
-    await _persist_matches(app.state.repository, matches)
-    await app.state.repository.audit(
+    await _persist_matches(app.state.local_repository, matches)
+    await app.state.local_repository.audit(
         principal.user_id, "matches.discover", None, f"count={len(matches)}"
     )
     return {"items": matches, "total": len(matches)}
 
 
 @app.post("/races/sync", dependencies=[Depends(control_rate_limit)])
-async def sync_races(body: RaceSyncRequest, principal: Principal = Depends(require_admin)):
+async def sync_races(body: RaceSyncRequest, principal: Principal = Depends(require_firebase_admin)):
     races = await app.state.sailfish.sync_races(body.match_cd)
     source_by_cd = {str(race.get("raceCd")): race for race in races if race.get("raceCd")}
     race_codes = list(source_by_cd)
@@ -342,13 +371,13 @@ async def sync_races(body: RaceSyncRequest, principal: Principal = Depends(requi
     active = [race for race in merged if str(race.get("status") or "") == "50"]
     waiting = [race for race in merged if str(race.get("status") or "") == "10"]
     finished = [race for race in merged if str(race.get("status") or "") == "99"]
-    await _persist_races(app.state.repository, merged)
+    await _persist_races(app.state.local_repository, merged)
     armed_codes = [str(race["raceCd"]) for race in (*active, *waiting) if race.get("raceCd")]
     if armed_codes:
         await asyncio.gather(*(
             _arm_race(race_cd, principal.user_id, "auto_arm_on_sync") for race_cd in armed_codes
         ))
-    await app.state.repository.audit(principal.user_id, "races.sync", None, body.match_cd)
+    await app.state.local_repository.audit(principal.user_id, "races.sync", None, body.match_cd)
     return {
         "items": merged,
         "active": active,
@@ -387,7 +416,7 @@ PUBLIC_ARCHIVE_ATHLETE_QUERY = (
 
 async def _public_archived_race(race_cd: str) -> dict[str, Any] | None:
     """Mirrors get_public_athlete_history's visibility check for archived races."""
-    races = await app.state.repository.select(
+    races = await app.state.local_repository.select(
         "races",
         columns="race_cd,match_cd,level_cd,sailfish_status,archived_at",
         filters={"race_cd": f"eq.{race_cd}"},
@@ -398,12 +427,12 @@ async def _public_archived_race(race_cd: str) -> dict[str, Any] | None:
     race = races[0]
     if str(race.get("sailfish_status") or "") != "99" or not race.get("archived_at"):
         return None
-    matches = await app.state.repository.select(
+    matches = await app.state.local_repository.select(
         "matches", columns="is_public", filters={"match_cd": f"eq.{race['match_cd']}"}, limit=1
     )
     if not matches or not matches[0].get("is_public"):
         return None
-    classes = await app.state.repository.select(
+    classes = await app.state.local_repository.select(
         "race_classes",
         columns="public_history_enabled",
         filters={"level_cd": f"eq.{race['level_cd']}"},
@@ -416,11 +445,17 @@ async def _public_archived_race(race_cd: str) -> dict[str, Any] | None:
 
 @app.get("/archive/athlete-history", dependencies=[Depends(control_rate_limit)])
 async def archive_athlete_history(
-    race_cd: str, team_cd: str, principal: Principal = Depends(require_admin)
+    race_cd: str, team_cd: str, principal: Principal = Depends(require_firebase_admin)
 ):
-    if not app.state.archive.pool:
-        raise HTTPException(status_code=503, detail="Archive database unavailable")
-    async with app.state.archive.pool.acquire() as connection:
+    # Reads the always-on local telemetry pool (app.state.pipeline.local_db),
+    # not app.state.archive.pool - ArchiveManager's own pool only exists
+    # when SUPABASE_LEGACY_ARCHIVE_ENABLED=true, but cold-archived data lives
+    # in this same local Postgres instance regardless of which path put it
+    # there (legacy Supabase migration or the new local-first history import).
+    pool = app.state.pipeline.local_db.pool
+    if not pool:
+        raise HTTPException(status_code=503, detail="Local telemetry database unavailable")
+    async with pool.acquire() as connection:
         rows = await connection.fetch(ARCHIVE_ATHLETE_QUERY, race_cd, team_cd)
     return [dict(row) for row in rows]
 
@@ -435,9 +470,10 @@ async def public_archive_athlete_history(
 ):
     if not await _public_archived_race(race_cd):
         raise HTTPException(status_code=404, detail="Race not available")
-    if not app.state.archive.pool:
-        raise HTTPException(status_code=503, detail="Archive database unavailable")
-    async with app.state.archive.pool.acquire() as connection:
+    pool = app.state.pipeline.local_db.pool
+    if not pool:
+        raise HTTPException(status_code=503, detail="Local telemetry database unavailable")
+    async with pool.acquire() as connection:
         rows = await connection.fetch(
             PUBLIC_ARCHIVE_ATHLETE_QUERY, race_cd, team_cd, from_ms, to_ms, sample_seconds
         )
@@ -522,18 +558,170 @@ async def race_replay(
     return {"race_cd": race_cd, "resolution": resolution, "count": len(points), "points": points}
 
 
+# -- PHASE 15: race/team/match listing, backed by local metadata, not Supabase --
+
+def _is_admin(principal: Principal) -> bool:
+    return principal.role == "admin"
+
+
+async def _authorized_race_cds(principal: Principal) -> set[str] | None:
+    """None means "no restriction" (admin). A set means "only these races"
+    (coach) - looked up from the same RTDB racePermissions node
+    require_race_access checks per-race, but fetched once here for a list
+    endpoint instead of N per-race round trips."""
+    if _is_admin(principal):
+        return None
+    from .firebase_auth import _list_race_permissions_sync
+    state = app.state.firebase
+    granted = await asyncio.to_thread(_list_race_permissions_sync, state.app, principal.user_id)
+    return {race_cd for race_cd, allowed in granted.items() if allowed}
+
+
+@app.get("/api/matches", dependencies=[Depends(control_rate_limit)])
+async def list_matches(principal: Principal = Depends(require_firebase_admin)) -> dict[str, Any]:
+    """Match listing is currently admin-only (coaches browse by authorized
+    race, not by match) - see /api/races for the coach-scoped listing."""
+    matches = await app.state.local_repository.select("matches", order="updated_at.desc", limit=200)
+    return {"items": matches, "total": len(matches)}
+
+
+@app.get("/api/races", dependencies=[Depends(control_rate_limit)])
+async def list_races(
+    status: str | None = None,
+    match_cd: str | None = None,
+    source: str | None = None,
+    principal: Principal = Depends(require_firebase_user),
+) -> dict[str, Any]:
+    """PHASE 15/16: replaces the frontend's direct `supabase.from("races")`
+    query. Coaches see only races they're authorized for (via RTDB
+    racePermissions); admins see everything."""
+    filters: dict[str, str] = {}
+    if status:
+        filters["sailfish_status"] = f"eq.{status}"
+    if match_cd:
+        filters["match_cd"] = f"eq.{match_cd}"
+    races = await app.state.local_repository.select(
+        "races", filters=filters or None, order="updated_at.desc", limit=200,
+    )
+    if source:
+        races = [r for r in races if str(r.get("raw_metadata", {}).get("source", "")) == source]
+    authorized = await _authorized_race_cds(principal)
+    if authorized is not None:
+        races = [r for r in races if str(r["race_cd"]) in authorized]
+    await _attach_match_and_class(races)
+    return {"items": races, "total": len(races)}
+
+
+async def _attach_match_and_class(races: list[dict[str, Any]]) -> None:
+    """LocalRepository has no join support - races/matches/race_classes are
+    separate small tables, so this fetches the referenced rows once per
+    unique match_cd/level_cd and nests them, matching the shape the
+    frontend previously got for free from a Supabase PostgREST embed
+    (`match:matches(name)`, `race_class:race_classes(name)`)."""
+    match_cds = {r["match_cd"] for r in races if r.get("match_cd")}
+    level_cds = {r["level_cd"] for r in races if r.get("level_cd")}
+    matches_by_cd: dict[str, dict[str, Any]] = {}
+    classes_by_cd: dict[str, dict[str, Any]] = {}
+    if match_cds:
+        rows = await app.state.local_repository.select(
+            "matches", columns="match_cd,name", filters={"match_cd": f"in.({','.join(match_cds)})"},
+        )
+        matches_by_cd = {r["match_cd"]: {"name": r["name"]} for r in rows}
+    if level_cds:
+        rows = await app.state.local_repository.select(
+            "race_classes",
+            columns="level_cd,name,public_live_enabled,public_history_enabled",
+            filters={"level_cd": f"in.({','.join(level_cds)})"},
+        )
+        classes_by_cd = {
+            r["level_cd"]: {
+                "name": r["name"],
+                "public_live_enabled": r["public_live_enabled"],
+                "public_history_enabled": r["public_history_enabled"],
+            }
+            for r in rows
+        }
+    for race in races:
+        race["match"] = matches_by_cd.get(race.get("match_cd"))
+        race["race_class"] = classes_by_cd.get(race.get("level_cd"))
+
+
+@app.get("/api/races/{race_cd}", dependencies=[Depends(control_rate_limit)])
+async def get_race(race_cd: str, principal: Principal = Depends(require_race_access)) -> dict[str, Any]:
+    rows = await app.state.local_repository.select("races", filters={"race_cd": f"eq.{race_cd}"}, limit=1)
+    if not rows:
+        raise HTTPException(status_code=404, detail="Race not found")
+    return rows[0]
+
+
+@app.get("/api/races/{race_cd}/teams", dependencies=[Depends(control_rate_limit)])
+async def list_race_teams(race_cd: str, principal: Principal = Depends(require_race_access)) -> dict[str, Any]:
+    teams = await app.state.local_repository.select("teams", filters={"race_cd": f"eq.{race_cd}"}, limit=500)
+    return {"race_cd": race_cd, "items": teams, "total": len(teams)}
+
+
+@app.get("/api/races/{race_cd}/devices", dependencies=[Depends(control_rate_limit)])
+async def list_race_devices(race_cd: str, principal: Principal = Depends(require_race_access)) -> dict[str, Any]:
+    devices = await app.state.local_repository.select("devices", filters={"race_cd": f"eq.{race_cd}"}, limit=500)
+    return {"race_cd": race_cd, "items": devices, "total": len(devices)}
+
+
+# -- PHASE 23: Firebase permissions administration (admin-only, Admin SDK only -
+# clients never get direct RTDB write access, see firebase/database.rules.json) --
+
+@app.get("/api/admin/users/{uid}/race-permissions", dependencies=[Depends(control_rate_limit)])
+async def get_user_race_permissions(uid: str, principal: Principal = Depends(require_firebase_admin)) -> dict[str, Any]:
+    from .firebase_auth import _list_race_permissions_sync
+    state = app.state.firebase
+    granted = await asyncio.to_thread(_list_race_permissions_sync, state.app, uid)
+    return {"uid": uid, "race_cds": sorted(race_cd for race_cd, allowed in granted.items() if allowed)}
+
+
+@app.post("/api/admin/users/{uid}/race-permissions/{race_cd}", dependencies=[Depends(control_rate_limit)])
+async def grant_user_race_permission(
+    uid: str, race_cd: str, principal: Principal = Depends(require_firebase_admin),
+) -> dict[str, Any]:
+    from .firebase_auth import _grant_race_permission_sync
+    state = app.state.firebase
+    await asyncio.to_thread(_grant_race_permission_sync, state.app, uid, race_cd)
+    await app.state.local_repository.audit(principal.user_id, "permissions.grant", race_cd, f"uid={uid}")
+    return {"uid": uid, "race_cd": race_cd, "granted": True}
+
+
+@app.delete("/api/admin/users/{uid}/race-permissions/{race_cd}", dependencies=[Depends(control_rate_limit)])
+async def revoke_user_race_permission(
+    uid: str, race_cd: str, principal: Principal = Depends(require_firebase_admin),
+) -> dict[str, Any]:
+    from .firebase_auth import _revoke_race_permission_sync
+    state = app.state.firebase
+    await asyncio.to_thread(_revoke_race_permission_sync, state.app, uid, race_cd)
+    await app.state.local_repository.audit(principal.user_id, "permissions.revoke", race_cd, f"uid={uid}")
+    return {"uid": uid, "race_cd": race_cd, "granted": False}
+
+
+@app.post("/api/admin/users/{uid}/role", dependencies=[Depends(control_rate_limit)])
+async def set_user_role(
+    uid: str, body: SetUserRoleRequest, principal: Principal = Depends(require_firebase_admin),
+) -> dict[str, Any]:
+    from .firebase_auth import _set_role_sync
+    state = app.state.firebase
+    await asyncio.to_thread(_set_role_sync, state.app, uid, body.role)
+    await app.state.local_repository.audit(principal.user_id, "permissions.set_role", None, f"uid={uid}:role={body.role}")
+    return {"uid": uid, "role": body.role}
+
+
 @app.get("/history-imports", dependencies=[Depends(control_rate_limit)])
-async def list_history_imports(principal: Principal = Depends(require_admin)):
+async def list_history_imports(principal: Principal = Depends(require_firebase_admin)):
     return {
-        "items": await app.state.repository.select(
+        "items": await app.state.local_repository.select(
             "history_imports", order="scheduled_for.desc", limit=100
         )
     }
 
 
 @app.get("/history-imports/{race_cd}", dependencies=[Depends(control_rate_limit)])
-async def get_history_import(race_cd: str, principal: Principal = Depends(require_admin)):
-    rows = await app.state.repository.select(
+async def get_history_import(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
+    rows = await app.state.local_repository.select(
         "history_imports", filters={"race_cd": f"eq.{race_cd}"}, limit=1
     )
     if not rows:
@@ -542,8 +730,8 @@ async def get_history_import(race_cd: str, principal: Principal = Depends(requir
 
 
 @app.post("/history-imports/{race_cd}/retry", dependencies=[Depends(control_rate_limit)])
-async def retry_history_import(race_cd: str, principal: Principal = Depends(require_admin)):
-    races = await app.state.repository.select(
+async def retry_history_import(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
+    races = await app.state.local_repository.select(
         "races", columns="race_cd,sailfish_status", filters={"race_cd": f"eq.{race_cd}"}, limit=1
     )
     if not races:
@@ -551,17 +739,17 @@ async def retry_history_import(race_cd: str, principal: Principal = Depends(requ
     if str(races[0].get("sailfish_status") or "") != "99":
         raise HTTPException(status_code=409, detail="Race is not finished")
     await app.state.history.retry_now(race_cd)
-    await app.state.repository.audit(principal.user_id, "history.retry", race_cd, None)
+    await app.state.local_repository.audit(principal.user_id, "history.retry", race_cd, None)
     return {"race_cd": race_cd, "status": "pending"}
 
 
 @app.post("/history-imports/batch", dependencies=[Depends(control_rate_limit)])
 async def batch_history_import(
     body: HistoryBatchRequest,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_firebase_admin),
 ):
     unique_codes = list(dict.fromkeys(body.race_cds))
-    races = await app.state.repository.select(
+    races = await app.state.local_repository.select(
         "races",
         columns="race_cd,sailfish_status",
         filters={"race_cd": f"in.({','.join(unique_codes)})"},
@@ -579,7 +767,7 @@ async def batch_history_import(
         else:
             await app.state.history.retry_now(race_cd)
             accepted.append(race_cd)
-    await app.state.repository.audit(
+    await app.state.local_repository.audit(
         principal.user_id,
         "history.batch",
         None,
@@ -592,15 +780,15 @@ async def batch_history_import(
 async def set_match_visibility(
     match_cd: str,
     body: MatchVisibilityRequest,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_firebase_admin),
 ):
-    rows = await app.state.repository.select(
+    rows = await app.state.local_repository.select(
         "matches", columns="match_cd", filters={"match_cd": f"eq.{match_cd}"}, limit=1
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Match not found")
-    await app.state.repository.update("matches", {"is_public": body.is_public}, {"match_cd": match_cd})
-    await app.state.repository.audit(
+    await app.state.local_repository.update("matches", {"is_public": body.is_public}, {"match_cd": match_cd})
+    await app.state.local_repository.audit(
         principal.user_id,
         "match.visibility",
         None,
@@ -613,16 +801,16 @@ async def set_match_visibility(
 async def set_match_public_scope(
     match_cd: str,
     body: MatchVisibilityScopeRequest,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_firebase_admin),
 ):
-    matches = await app.state.repository.select(
+    matches = await app.state.local_repository.select(
         "matches", columns="match_cd", filters={"match_cd": f"eq.{match_cd}"}, limit=1
     )
     if not matches:
         raise HTTPException(status_code=404, detail="Match not found")
     filters = {"match_cd": match_cd}
     if body.level_cd:
-        classes = await app.state.repository.select(
+        classes = await app.state.local_repository.select(
             "race_classes",
             columns="level_cd",
             filters={"match_cd": f"eq.{match_cd}", "level_cd": f"eq.{body.level_cd}"},
@@ -631,7 +819,7 @@ async def set_match_public_scope(
         if not classes:
             raise HTTPException(status_code=404, detail="Race class not found in this match")
         filters["level_cd"] = body.level_cd
-    await app.state.repository.update(
+    await app.state.local_repository.update(
         "race_classes",
         {
             "public_live_enabled": body.is_public,
@@ -640,11 +828,11 @@ async def set_match_public_scope(
         filters,
     )
     if body.is_public or body.level_cd is None:
-        await app.state.repository.update(
+        await app.state.local_repository.update(
             "matches", {"is_public": body.is_public}, {"match_cd": match_cd}
         )
     elif body.level_cd:
-        remaining = await app.state.repository.select(
+        remaining = await app.state.local_repository.select(
             "race_classes",
             columns="level_cd",
             filters={
@@ -654,11 +842,11 @@ async def set_match_public_scope(
             limit=1,
         )
         if not remaining:
-            await app.state.repository.update(
+            await app.state.local_repository.update(
                 "matches", {"is_public": False}, {"match_cd": match_cd}
             )
     scope = body.level_cd or "all"
-    await app.state.repository.audit(
+    await app.state.local_repository.audit(
         principal.user_id,
         "match.public_scope",
         None,
@@ -675,19 +863,19 @@ async def set_match_public_scope(
 async def set_race_class_visibility(
     level_cd: str,
     body: RaceClassVisibilityRequest,
-    principal: Principal = Depends(require_admin),
+    principal: Principal = Depends(require_firebase_admin),
 ):
-    rows = await app.state.repository.select(
+    rows = await app.state.local_repository.select(
         "race_classes", columns="level_cd", filters={"level_cd": f"eq.{level_cd}"}, limit=1
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Race class not found")
-    await app.state.repository.update(
+    await app.state.local_repository.update(
         "race_classes",
         body.model_dump(),
         {"level_cd": level_cd},
     )
-    await app.state.repository.audit(
+    await app.state.local_repository.audit(
         principal.user_id,
         "race_class.visibility",
         None,
@@ -701,7 +889,7 @@ async def set_race_class_visibility(
     response_model=list[CollectorStatus],
     dependencies=[Depends(control_rate_limit)],
 )
-async def list_collectors(principal: Principal = Depends(require_admin)):
+async def list_collectors(principal: Principal = Depends(require_firebase_admin)):
     return [collector.status for collector in app.state.collectors.collectors.values()]
 
 
@@ -710,7 +898,7 @@ async def list_collectors(principal: Principal = Depends(require_admin)):
     response_model=CollectorStatus,
     dependencies=[Depends(control_rate_limit)],
 )
-async def get_collector(race_cd: str, principal: Principal = Depends(require_admin)):
+async def get_collector(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
     if not collector:
         raise HTTPException(status_code=404, detail="Collector not found")
@@ -722,7 +910,7 @@ async def get_collector(race_cd: str, principal: Principal = Depends(require_adm
     response_model=CollectorStatus,
     dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
-async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_admin)):
+async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_firebase_admin)):
     return await _arm_race(race_cd, principal.user_id, body.reason)
 
 
@@ -731,11 +919,11 @@ async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = D
     response_model=CollectorStatus,
     dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
-async def start_override(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_admin)):
+async def start_override(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
     if not collector or collector.status.state in {"idle", "completed", "error"}:
         raise HTTPException(status_code=409, detail="Arm the collector before manual start")
-    await app.state.repository.audit(principal.user_id, "collector.start_override", race_cd, body.reason)
+    await app.state.local_repository.audit(principal.user_id, "collector.start_override", race_cd, body.reason)
     return await collector.start_override()
 
 
@@ -744,14 +932,14 @@ async def start_override(race_cd: str, body: OverrideRequest, principal: Princip
     response_model=CollectorStatus,
     dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
-async def stop_collector(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_admin)):
+async def stop_collector(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
     if not collector:
         raise HTTPException(status_code=404, detail="Collector not found")
-    await app.state.repository.update(
+    await app.state.local_repository.update(
         "races", {"collection_enabled": False}, {"race_cd": race_cd}
     )
-    await app.state.repository.audit(principal.user_id, "collector.stop", race_cd, body.reason)
+    await app.state.local_repository.audit(principal.user_id, "collector.stop", race_cd, body.reason)
     return await collector.stop()
 
 
@@ -760,20 +948,20 @@ async def stop_collector(race_cd: str, body: OverrideRequest, principal: Princip
     response_model=CollectorStatus,
     dependencies=[Depends(control_rate_limit), Depends(require_tailnet_source)],
 )
-async def retry_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_admin)):
+async def retry_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.get_or_create(race_cd)
     await collector.stop()
-    await app.state.repository.update(
+    await app.state.local_repository.update(
         "races",
         {"collection_enabled": True, "tracked_at": datetime.now(UTC).isoformat()},
         {"race_cd": race_cd},
     )
-    await app.state.repository.audit(principal.user_id, "collector.retry", race_cd, body.reason)
+    await app.state.local_repository.audit(principal.user_id, "collector.retry", race_cd, body.reason)
     return await collector.arm()
 
 
 @app.get("/diagnostics/{race_cd}", dependencies=[Depends(control_rate_limit)])
-async def diagnostics(race_cd: str, principal: Principal = Depends(require_admin)):
+async def diagnostics(race_cd: str, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
     return {
         "race_cd": race_cd,

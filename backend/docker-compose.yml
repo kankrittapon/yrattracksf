@@ -7,6 +7,7 @@ services:
     restart: unless-stopped
     volumes:
       - sailfish_tokens:/app/data
+      - /home/kanfullbuster/.secrets/firebase-tracker-admin.json:/run/secrets/firebase-tracker-admin.json:ro
     depends_on:
       - sailfish-archive-postgres
 

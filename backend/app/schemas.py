@@ -95,3 +95,7 @@ class Principal(BaseModel):
     email: str | None = None
     role: str
     claims: dict[str, Any] = Field(default_factory=dict)
+
+
+class SetUserRoleRequest(BaseModel):
+    role: str = Field(pattern="^(admin|coach|viewer)$")

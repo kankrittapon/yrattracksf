@@ -35,6 +35,11 @@ def _get_firebase_state(request: Request) -> FirebaseState:
     return state
 
 
+def _get_role_sync(app, uid: str) -> str:
+    ref = firebase_db.reference(f"/users/{uid}/role", app=app)
+    return str(ref.get() or "viewer")
+
+
 async def require_firebase_user(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -47,13 +52,30 @@ async def require_firebase_user(
         decoded = await asyncio.to_thread(firebase_auth_sdk.verify_id_token, token, app=state.app)
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Firebase ID token") from exc
-    role = decoded.get("role") or "viewer"
+    uid = str(decoded["uid"])
+    # Role source of truth is RTDB /users/{uid}/role (matches the tested
+    # security-rules model: rules read root.child('users').child(auth.uid)
+    # .child('role'), not a custom claim) - a custom `role` claim on the
+    # token, if present, is honored as a fast path to skip the RTDB round
+    # trip, but RTDB is authoritative when no claim is set.
+    role = decoded.get("role")
+    if not role:
+        try:
+            role = await asyncio.to_thread(_get_role_sync, state.app, uid)
+        except Exception:
+            role = "viewer"
     return Principal(
-        user_id=str(decoded["uid"]),
+        user_id=uid,
         email=decoded.get("email"),
         role=str(role),
         claims=decoded,
     )
+
+
+async def require_firebase_admin(principal: Principal = Depends(require_firebase_user)) -> Principal:
+    if principal.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
+    return principal
 
 
 def _check_race_permission_sync(app, uid: str, race_cd: str) -> bool:
@@ -78,3 +100,20 @@ async def require_race_access(race_cd: str, request: Request, principal: Princip
     if not granted:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized for this race")
     return principal
+
+
+def _set_role_sync(app, uid: str, role: str) -> None:
+    firebase_db.reference(f"/users/{uid}/role", app=app).set(role)
+
+
+def _grant_race_permission_sync(app, uid: str, race_cd: str) -> None:
+    firebase_db.reference(f"/racePermissions/{uid}/{race_cd}", app=app).set(True)
+
+
+def _revoke_race_permission_sync(app, uid: str, race_cd: str) -> None:
+    firebase_db.reference(f"/racePermissions/{uid}/{race_cd}", app=app).delete()
+
+
+def _list_race_permissions_sync(app, uid: str) -> dict[str, bool]:
+    ref = firebase_db.reference(f"/racePermissions/{uid}", app=app)
+    return dict(ref.get() or {})

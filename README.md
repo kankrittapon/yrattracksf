@@ -52,12 +52,23 @@ pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Lo
   Local PostgreSQL ก่อนเป็นอันดับแรก — ไม่เขียนตรงไป Supabase ต่อ packet อีกต่อไป
 - หน้า `/public` อ่านเฉพาะข้อมูลที่อนุญาตผ่าน Supabase RPC และไม่แสดงพิกัดเรือ
 
-## สถาปัตยกรรม Firebase (การย้ายจาก Supabase live path)
+## สถาปัตยกรรม Firebase + Local PostgreSQL (Supabase critical-dependency removal)
 
-**สถานะ: implement บางส่วน** — โค้ด backend/RTDB schema/security rules เสร็จและมี test
-ครบ แต่ frontend auth ยังเป็นแบบ **คู่ขนาน** (dual sign-in) ไม่ใช่การแทนที่ทั้งหมด และ
-ยังไม่มี Firebase project ที่ตั้งค่าจริงให้ทดสอบ end-to-end (ดู "Supabase Dependency
-Audit" และ "Production Readiness" ด้านล่างสำหรับสิ่งที่ยังไม่เสร็จ)
+**สถานะ: Firebase project จริง (`tracker-e732d`) ตั้งค่าและทดสอบแล้ว** — Admin SDK
+เชื่อมต่อสำเร็จบน container จริง, RTDB read/write/permission APIs ทดสอบกับ RTDB จริงแล้ว
+(`backend/tools/firebase_integration_test.py`) **races/teams/matches/devices/collector
+control state/history-import job state ย้ายมาเป็น Local PostgreSQL ทั้งหมดแล้ว**
+(`backend/app/local_metadata.py`) — ไม่มี endpoint สำคัญไหนต้องพึ่ง Supabase SQL อีก
+ยกเว้นสามจุดที่ยังไม่ได้ย้าย: **หน้า login/route gating ของ Frontend** (ยังใช้ Supabase
+session), **role ของผู้ใช้ที่แสดงในหน้า Dashboard** (ยัง query ตาราง `profiles`), และ
+**กราฟแนวโน้มลมในหน้า live ของรอบที่กำลังแข่ง** (ยัง query ตาราง `wind_readings` โดยตรง —
+ความเร็ว/ทิศทางลม "ปัจจุบัน" มาจาก Firebase RTDB แล้ว จุดที่เหลือคือกราฟย้อนหลังสั้นๆ
+เท่านั้น) ดู "Supabase Dependency Audit" ด้านล่างสำหรับรายละเอียดครบถ้วน
+
+**พิสูจน์แล้วบน container จริง:** Backend รันได้ปกติ (`RestartCount: 0`, healthy) โดยที่
+**ทั้ง Supabase และเคยเป็น Firebase พร้อมกันก็ยังไม่ล่ม** และเมื่อปิด legacy Supabase
+archive worker (default) — **log สะอาดสนิท ไม่มี Supabase 503 traceback เลยแม้แต่บรรทัด
+เดียว** ต่างจากก่อนหน้านี้ที่ tracker/history/archive spam error ทุกไม่กี่วินาที
 
 ```text
 Firebase
@@ -761,48 +772,75 @@ pytest -q
 
 ## Supabase Dependency Audit
 
-ตรวจสอบจากซอร์สโค้ดจริง ณ session ที่ทำการย้ายไป Firebase (ไม่ใช่การประเมินเชิงทฤษฎี):
+อัปเดตหลัง session "Full Supabase Critical Dependency Removal" — ตรวจสอบจากซอร์สโค้ดจริง
+และยืนยันด้วยการรัน container จริง (ไม่ใช่การประเมินเชิงทฤษฎี):
 
-### CRITICAL — ยังบล็อกเป้าหมาย "ทำงานได้แม้ Supabase ล่ม" อยู่จริง
+### CRITICAL — เหลือ 3 จุดเท่านั้น (ลดจาก 4 จุดใน audit รอบก่อน)
 
-- **รายการรอบ/ทีมในหน้า Dashboard** (`race-dashboard.tsx`'s `load()`:
-  `supabase.from("races")`, `supabase.from("teams")`) — ผู้ใช้เลือกดูรอบไหนไม่ได้เลย
-  ถ้า Supabase ตอบไม่ได้ เพราะรายการรอบทั้งหมดยังมาจาก Supabase โดยตรง **ยังไม่ได้ย้าย
-  session นี้** (Phase 11 บอกให้เลือก smallest safe change — เลือกย้าย telemetry
-  ความถี่สูงก่อน ไม่ใช่ metadata table ทั้งหมด)
-- **Admin control panel** (`/races/discover`, `/races/sync`, `/collectors/*`,
-  `/history-imports/*` — ทุก endpoint ที่ยังใช้ `require_admin` ใน `security.py`) ต้องใช้
-  Supabase JWT + `profiles` table lookup ยังไม่ได้ย้ายไป Firebase auth
-- **Metadata bootstrap writes** จาก `collector.py`/`hawkcast.py` (`matches`, `races`,
-  `teams`, `devices`, `race_classes`, `wind_instruments` upserts ไป Supabase) — รอบ/ทีม
-  ใหม่ลงทะเบียนไม่ได้ถ้า Supabase ล่ม แม้ telemetry เก็บ local ได้ปกติ
 - **หน้า Login/route protection** (`src/proxy.ts`, `(dashboard)/layout.tsx`) ยังอิง
-  Supabase session cookie เป็นหลักสำหรับการเข้าหน้า Dashboard ทั้งหมด — Firebase Auth
-  ถูกเพิ่มเข้ามา**คู่ขนาน** (ดู `lib/firebase-auth.ts`) เพื่อให้มี ID token เรียก history
-  API ได้ แต่ยังไม่ได้แทนที่ระบบ session/middleware เดิม
+  Supabase session cookie เป็นหลักสำหรับการเข้าหน้า Dashboard ทั้งหมด — **จงใจไม่ย้าย
+  session นี้** เพราะการแทนที่ระบบ session/middleware ทั้งหมดด้วย Firebase session
+  cookie ต้องมี browser จริงให้ทดสอบ end-to-end ก่อนถึงจะปลอดภัย (มีความเสี่ยงสูงที่จะ
+  ล็อกผู้ใช้ทุกคนออกจากระบบถ้าทำผิดโดยไม่มีทางทดสอบ) ดู "Firebase Auth" ด้านบนสำหรับ
+  โมเดล dual sign-in ชั่วคราวที่ใช้อยู่ตอนนี้แทน — เป็นทางเลือกที่ตั้งใจเลือกอย่างระมัดระวัง
+  ไม่ใช่การมองข้าม
+- **Role ของผู้ใช้ที่แสดงผลในหน้า Dashboard** ยัง query ตาราง Supabase `profiles`
+  โดยตรง (`race-dashboard.tsx`) — ผูกกับจุดข้างบน เพราะ role ปัจจุบันมาจาก session
+  Supabase ที่ auth gate ใช้อยู่
+- **กราฟแนวโน้มลมช่วงสั้นในหน้า live ของรอบที่กำลังแข่ง** (`LiveRace`'s `loadWind`,
+  query Supabase `wind_readings` โดยตรง) — ความเร็ว/ทิศทางลม**ปัจจุบัน**มาจาก Firebase
+  RTDB แล้ว (migrate เสร็จ), เหลือเฉพาะกราฟย้อนหลังสั้นๆ (3/5/10 นาทีล่าสุด) ที่ยังไม่มี
+  backend endpoint รองรับ (ต้องเพิ่ม wind-track endpoint คู่กับ `local_db.fetch_track`
+  ที่มีอยู่แล้วสำหรับนักกีฬา) — ยังไม่ได้ทำ session นี้
+
+### แก้ไขแล้วใน session นี้ (ย้ายจาก CRITICAL เดิม)
+
+- ✅ **รายการรอบ/ทีม/รายการแข่งขันในหน้า Dashboard** — ย้ายไป
+  `GET /api/matches`, `/api/races`, `/api/races/{race_cd}/teams`,
+  `/api/races/{race_cd}/devices` (Local PostgreSQL, Firebase-authed, coach เห็นเฉพาะ
+  รอบที่ได้รับอนุญาตผ่าน RTDB `racePermissions`) ทดสอบจริงกับ local Postgres แล้ว
+- ✅ **Admin control panel** (`/races/discover`, `/races/sync`, `/collectors/*`,
+  `/history-imports/*`, visibility endpoints) — ย้ายจาก Supabase `require_admin` ไป
+  `require_firebase_admin` ทั้งหมด, frontend `adminRequest()` ส่ง Firebase ID token แล้ว
+- ✅ **Metadata bootstrap writes** จาก `collector.py`/`hawkcast.py`/`tracker.py`/
+  `history.py` — เขียนไป `app/local_metadata.py` (Local PostgreSQL) เป็นหลักแล้ว
+  ทั้งหมด รอบ/ทีมใหม่ลงทะเบียนได้ปกติแม้ Supabase ล่มสนิท
+- ✅ **Startup bootstrap / auto-resume** — อ่าน active races จาก Local PostgreSQL แทน
+  Supabase แล้ว (`_bootstrap_active_collectors`), ตัดปัญหาเดิมที่ Supabase กลับมาแล้ว
+  อาจ auto-arm รอบเก่าที่ไม่มีใครตรวจสอบ
+- ✅ **TrackerMonitor / HistoryImportManager** — อ่าน/เขียน Local PostgreSQL ทั้งหมด
+  ไม่ poll Supabase อีกต่อไป — ยืนยันแล้วบน container จริง: **ไม่มี Supabase 503
+  traceback แม้แต่บรรทัดเดียว** ตลอดช่วงที่สังเกต (ก่อนหน้านี้ spam ทุกไม่กี่วินาที)
 
 ### NON-CRITICAL
 
-- `collector_status`, `data_quality_events` realtime บนหน้า Dashboard — เสื่อมสภาพ
-  (แสดงผลไม่ update) แต่ไม่บล็อกการดูข้อมูล live/history หลัก
-- `audit_logs` insert ตอน export CSV — cosmetic logging
-- `/archive/athlete-history` endpoint — ยังใช้ Supabase-sourced `archived_at` flag ใน
-  `races` table เพื่อตัดสินใจ route ไป cold-archive local Postgres หรือไม่
+- `collector_status`, `data_quality_events` realtime subscription บนหน้า Dashboard —
+  ยังใช้ Supabase Realtime (คนละ concern จาก athlete/wind live state ที่ย้ายไป Firebase
+  แล้ว) เสื่อมสภาพได้ถ้า Supabase ล่ม แต่ไม่บล็อกการดู race/live/history หลัก — ควรย้ายไป
+  local `/collectors/{race_cd}` polling หรือ Firebase ในรอบถัดไป
+- `audit_logs` insert ตอน export CSV (frontend, บรรทัดสุดท้ายของ `exportCsv`) — cosmetic
+  logging ไปยัง Supabase `audit_logs` แยกจาก backend's local `audit_logs` (ผ่าน
+  `LocalRepository.audit`) ซึ่งใช้บันทึก admin action ฝั่ง backend แล้ว
+- `/archive/athlete-history` endpoint — ใช้ `races.archived_at` จาก **Local
+  PostgreSQL** แล้ว (ไม่ใช่ Supabase อีกต่อไป — แก้ระหว่างทางของ session นี้)
 
-### LEGACY
+### LEGACY (ปิดโดย default, ไม่ block อะไร)
 
-- Supabase `athlete_readings`/`wind_readings` — cold-archive source ของ `ArchiveManager`
-  เดิม (แยกจาก `telemetry_athlete_readings`/`telemetry_wind_readings` ใหม่) ยังใช้งานอยู่
-  สำหรับข้อมูลเก่าก่อน refactor เท่านั้น
+- Supabase `athlete_readings`/`wind_readings` — cold-archive source ของ
+  `ArchiveManager` เดิม **ปิดโดย default** (`SUPABASE_LEGACY_ARCHIVE_ENABLED=false`)
+  ไม่ poll Supabase เลยจนกว่าจะเปิดใช้เอง
 - Supabase `live_athlete_state`/`live_wind_state` + migration `202608130001` — เขียน
-  ไม่ถึงอีกต่อไป (Firebase RTDB แทนแล้ว) ตารางยังอยู่เฉยๆ ไม่บล็อกอะไร ปลอดภัยที่จะทิ้งไว้
-- Supabase `raw_messages` — compat mirror ปิดโดย default (`SUPABASE_RAW_MESSAGES_ENABLED=false`)
+  ไม่ถึงอีกต่อไป (Firebase RTDB แทนแล้ว) ตารางยังอยู่เฉยๆ ปลอดภัยที่จะทิ้งไว้
+- Supabase `raw_messages` — compat mirror ปิดโดย default
+  (`SUPABASE_RAW_MESSAGES_ENABLED=false`)
+- Supabase `profiles` table — ยังใช้อยู่เพื่อ role lookup คู่กับ session gate ที่ยังไม่ย้าย
+  (ดู CRITICAL ด้านบน)
 
-**สรุป:** เป้าหมาย "Firebase + Local PostgreSQL รองรับ login/live/telemetry/history โดย
-ไม่ต้องพึ่ง Supabase SQL" **ยังไม่บรรลุครบ** — telemetry collection/history/replay ทำได้
-แล้วจริงโดยไม่ต้องพึ่ง Supabase, แต่ **การเลือกรอบ (race selection), การเข้าหน้าเว็บ
-(login gate), และ admin control panel ยังต้องพึ่ง Supabase อยู่** สามข้อนี้คือ blocker
-ที่ชัดเจนสำหรับเป้าหมายเต็มรูปแบบ
+**สรุป:** CRITICAL ลดจาก 4 เหลือ 3 จุด — telemetry collection/history/replay/race-team-
+listing/admin-control ทำงานได้จริงโดยไม่ต้องพึ่ง Supabase SQL แล้ว (ยืนยันด้วย container
+จริงที่ log สะอาดสนิทตลอดช่วงสังเกต) **เหลือเฉพาะ page-level login/session gating และ
+role display ที่ยังผูกกับ Supabase อยู่โดยเจตนา** เพราะความเสี่ยงของการสลับระบบ auth
+ทั้งหมดโดยไม่มี browser จริงทดสอบสูงเกินไปสำหรับ session นี้
 
 ## แผนในอนาคต (PLANNED — ยังไม่ได้ implement)
 

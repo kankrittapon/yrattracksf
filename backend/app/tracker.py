@@ -6,7 +6,7 @@ from typing import Any
 
 from .config import Settings
 from .decoder import normalize_team
-from .repository import Repository
+from .local_metadata import LocalRepository
 from .sailfish import SailfishClient
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ class TrackerMonitor:
         self,
         settings: Settings,
         sailfish: SailfishClient,
-        repository: Repository,
+        repository: LocalRepository,
     ) -> None:
         self.settings = settings
         self.sailfish = sailfish

@@ -12,6 +12,7 @@ import websockets
 from .config import Settings
 from .decoder import course_to_wind, decode_live_frame, normalize_team, normalize_wind
 from .live_token import LiveTokenProvider
+from .local_metadata import LocalRepository
 from .repository import Repository
 from .sailfish import SailfishClient
 from .schemas import CollectorState, CollectorStatus, TransportMode
@@ -50,15 +51,19 @@ class RaceCollector:
         race_cd: str,
         settings: Settings,
         sailfish: SailfishClient,
-        repository: Repository,
+        local_repository: LocalRepository,
         token_provider: LiveTokenProvider,
         pipeline: TelemetryPipeline,
         on_finished: Callable[[str, dict[str, Any]], Awaitable[Any]] | None = None,
+        legacy_repository: Repository | None = None,
     ) -> None:
         self.race_cd = race_cd
         self.settings = settings
         self.sailfish = sailfish
-        self.repository = repository
+        self.local_repository = local_repository
+        # Supabase, optional legacy mirror only (SUPABASE_RAW_MESSAGES_ENABLED) -
+        # every other metadata/status write goes to local_repository now.
+        self.legacy_repository = legacy_repository
         self.token_provider = token_provider
         self.pipeline = pipeline
         self.on_finished = on_finished
@@ -108,7 +113,7 @@ class RaceCollector:
         return self.status
 
     async def _persist_status(self) -> None:
-        await self.repository.upsert(
+        await self.local_repository.upsert(
             "collector_status",
             [{
                 "race_cd": self.race_cd,
@@ -205,7 +210,7 @@ class RaceCollector:
         match_cd = str(snapshot.get("matchCd") or self._race.get("matchCd") or "")
         level_cd = str(snapshot.get("levelCd") or self._race.get("levelCd") or "")
         if match_cd:
-            await self.repository.upsert(
+            await self.local_repository.upsert(
                 "matches",
                 [{
                     "match_cd": match_cd,
@@ -215,7 +220,7 @@ class RaceCollector:
                 "match_cd",
             )
         if match_cd and level_cd:
-            await self.repository.upsert(
+            await self.local_repository.upsert(
                 "race_classes",
                 [{
                     "level_cd": level_cd,
@@ -226,7 +231,7 @@ class RaceCollector:
                 "level_cd",
             )
         if match_cd:
-            await self.repository.upsert(
+            await self.local_repository.upsert(
                 "races",
                 [{
                     "race_cd": self.race_cd,
@@ -244,7 +249,7 @@ class RaceCollector:
             )
         for team in snapshot.get("teamList") or []:
             if team.get("teamCd"):
-                await self.repository.upsert(
+                await self.local_repository.upsert(
                     "teams",
                     [{
                         "race_cd": self.race_cd,
@@ -261,7 +266,7 @@ class RaceCollector:
                 )
         for instrument in snapshot.get("windInstrumentList") or []:
             if instrument.get("windInstrumentCd"):
-                await self.repository.upsert(
+                await self.local_repository.upsert(
                     "wind_instruments",
                     [{
                         "race_cd": self.race_cd,
@@ -402,7 +407,7 @@ class RaceCollector:
         if self._fallback_task and not self._fallback_task.done():
             return
         self.status.transport_mode = TransportMode.SNAPSHOT_FALLBACK
-        await self.repository.insert(
+        await self.local_repository.insert(
             "data_quality_events",
             [{
                 "race_cd": self.race_cd,
@@ -424,7 +429,7 @@ class RaceCollector:
         was_active = self.status.transport_mode == TransportMode.SNAPSHOT_FALLBACK
         self.status.transport_mode = TransportMode.WEBSOCKET
         if was_active and mark_recovered:
-            await self.repository.insert(
+            await self.local_repository.insert(
                 "data_quality_events",
                 [{
                     "race_cd": self.race_cd,
@@ -455,8 +460,10 @@ class RaceCollector:
                 pass
 
     async def _mirror_raw_to_supabase(self, phase: str, payload: Any, received_at: datetime) -> None:
+        if not self.legacy_repository:
+            return
         try:
-            await self.repository.store_raw(self.race_cd, None, phase, payload, received_at)
+            await self.legacy_repository.store_raw(self.race_cd, None, phase, payload, received_at)
         except Exception:
             logger.warning("Best-effort Supabase raw_messages mirror failed for %s", self.race_cd)
 
@@ -511,7 +518,7 @@ class RaceCollector:
         }
         if sailfish_status == SAILFISH_FINISHED_STATUS:
             race_values["collection_enabled"] = False
-        await self.repository.update("races", race_values, {"race_cd": self.race_cd})
+        await self.local_repository.update("races", race_values, {"race_cd": self.race_cd})
 
         if sailfish_status == SAILFISH_WAITING_STATUS:
             if not self._force_recording:
@@ -520,7 +527,7 @@ class RaceCollector:
         elif sailfish_status == SAILFISH_RECORDING_STATUS:
             self.status.state = CollectorState.RECORDING
             self.status.phase_source = f"{source}:status_50"
-            await self.repository.store_race_event_once(
+            await self.local_repository.store_race_event_once(
                 self.race_cd,
                 "sailfish_started",
                 _timestamp(race.get("startTime"), observed_at),
@@ -534,7 +541,7 @@ class RaceCollector:
         elif sailfish_status == SAILFISH_FINISHED_STATUS:
             self.status.state = CollectorState.FINISHING
             self.status.phase_source = f"{source}:status_99"
-            await self.repository.store_race_event_once(
+            await self.local_repository.store_race_event_once(
                 self.race_cd,
                 "sailfish_finished",
                 _timestamp(race.get("endTime"), observed_at),
@@ -570,7 +577,7 @@ class RaceCollector:
         # for compatibility, in which case it's fire-and-forget so a slow/
         # failed Supabase call never blocks message processing.
         self.pipeline.ingest_raw(self.race_cd, "sailfish", None, phase, frame.payload)
-        if self.settings.supabase_raw_messages_enabled:
+        if self.settings.supabase_raw_messages_enabled and self.legacy_repository:
             asyncio.create_task(self._mirror_raw_to_supabase(phase, frame.payload, now))
 
         if frame.kind == "command" and isinstance(frame.payload, dict):
@@ -583,7 +590,7 @@ class RaceCollector:
                 self.status.state = CollectorState.FINISHING
                 self.status.sailfish_status = SAILFISH_FINISHED_STATUS
                 self.status.phase_source = "race_control"
-                await self.repository.update(
+                await self.local_repository.update(
                     "races",
                     {
                         "sailfish_status": SAILFISH_FINISHED_STATUS,
@@ -593,7 +600,7 @@ class RaceCollector:
                     },
                     {"race_cd": self.race_cd},
                 )
-                await self.repository.store_race_event_once(
+                await self.local_repository.store_race_event_once(
                     self.race_cd,
                     "race_control_finished",
                     now,
@@ -610,7 +617,7 @@ class RaceCollector:
                 "unknown",
             )
             if entity_type == "unknown":
-                await self.repository.insert(
+                await self.local_repository.insert(
                     "data_quality_events",
                     [{
                         "race_cd": self.race_cd,
@@ -628,13 +635,15 @@ class CollectorManager:
         self,
         settings: Settings,
         sailfish: SailfishClient,
-        repository: Repository,
+        local_repository: LocalRepository,
         pipeline: TelemetryPipeline,
         on_finished: Callable[[str, dict[str, Any]], Awaitable[Any]] | None = None,
+        legacy_repository: Repository | None = None,
     ) -> None:
         self.settings = settings
         self.sailfish = sailfish
-        self.repository = repository
+        self.local_repository = local_repository
+        self.legacy_repository = legacy_repository
         self.pipeline = pipeline
         self.on_finished = on_finished
         self.token_provider = LiveTokenProvider(settings, sailfish)
@@ -646,10 +655,11 @@ class CollectorManager:
                 race_cd,
                 self.settings,
                 self.sailfish,
-                self.repository,
+                self.local_repository,
                 self.token_provider,
                 self.pipeline,
                 self.on_finished,
+                legacy_repository=self.legacy_repository,
             )
         return self.collectors[race_cd]
 

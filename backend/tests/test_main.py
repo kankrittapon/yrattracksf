@@ -50,22 +50,22 @@ class FakeSailfish:
 
 
 async def test_arm_race_updates_collection_enabled_and_arms_collector() -> None:
-    app.state.repository = FakeRepository()
+    app.state.local_repository = FakeRepository()
     app.state.collectors = FakeCollectorManager()
 
     result = await _arm_race("race-1", "user-1", "test reason")
 
     assert result == "armed-status"
     assert app.state.collectors.collectors["race-1"].armed is True
-    table, values, filters = app.state.repository.updates[0]
+    table, values, filters = app.state.local_repository.updates[0]
     assert table == "races"
     assert values["collection_enabled"] is True
     assert filters == {"race_cd": "race-1"}
-    assert app.state.repository.audits[0] == ("user-1", "collector.arm", "race-1", "test reason")
+    assert app.state.local_repository.audits[0] == ("user-1", "collector.arm", "race-1", "test reason")
 
 
 async def test_sync_races_auto_arms_waiting_and_active_but_not_finished() -> None:
-    app.state.repository = FakeRepository()
+    app.state.local_repository = FakeRepository()
     app.state.collectors = FakeCollectorManager()
     app.state.sailfish = FakeSailfish([
         {"raceCd": "waiting-race", "status": "10", "matchCd": "m1", "rounds": "R1"},
@@ -94,7 +94,7 @@ def _archived_race_row(**overrides):
 
 
 async def test_public_archived_race_allows_when_fully_public_and_archived() -> None:
-    app.state.repository = FakeRepository({
+    app.state.local_repository = FakeRepository({
         "races": [_archived_race_row()],
         "matches": [{"is_public": True}],
         "race_classes": [{"public_history_enabled": True}],
@@ -107,7 +107,7 @@ async def test_public_archived_race_allows_when_fully_public_and_archived() -> N
 
 
 async def test_public_archived_race_none_when_not_yet_archived() -> None:
-    app.state.repository = FakeRepository({
+    app.state.local_repository = FakeRepository({
         "races": [_archived_race_row(archived_at=None)],
         "matches": [{"is_public": True}],
         "race_classes": [{"public_history_enabled": True}],
@@ -117,7 +117,7 @@ async def test_public_archived_race_none_when_not_yet_archived() -> None:
 
 
 async def test_public_archived_race_none_when_match_not_public() -> None:
-    app.state.repository = FakeRepository({
+    app.state.local_repository = FakeRepository({
         "races": [_archived_race_row()],
         "matches": [{"is_public": False}],
         "race_classes": [{"public_history_enabled": True}],
@@ -127,7 +127,7 @@ async def test_public_archived_race_none_when_match_not_public() -> None:
 
 
 async def test_public_archived_race_none_when_history_not_enabled() -> None:
-    app.state.repository = FakeRepository({
+    app.state.local_repository = FakeRepository({
         "races": [_archived_race_row()],
         "matches": [{"is_public": True}],
         "race_classes": [{"public_history_enabled": False}],
@@ -137,6 +137,6 @@ async def test_public_archived_race_none_when_history_not_enabled() -> None:
 
 
 async def test_public_archived_race_none_when_race_missing() -> None:
-    app.state.repository = FakeRepository({"races": []})
+    app.state.local_repository = FakeRepository({"races": []})
 
     assert await _public_archived_race("race-1") is None

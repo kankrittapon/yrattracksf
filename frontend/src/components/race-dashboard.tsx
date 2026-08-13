@@ -105,10 +105,19 @@ export function RaceDashboard({section}: {section: Section}) {
       return;
     }
     const supabase = createClient();
-    const {data: raceRows} = await supabase.from("races")
-      .select("*,match:matches(name),race_class:race_classes(name)")
-      .order("updated_at", {ascending: false});
-    const allRaces = (raceRows || []) as unknown as Race[];
+    // PHASE 16: race listing now comes from the backend's local-metadata
+    // API (/api/races), not a direct `supabase.from("races")` query - the
+    // local Postgres instance is now the source of truth for race/team
+    // metadata, matching the telemetry pipeline's local-first design.
+    // Requires a Firebase ID token; coaches only see races they're
+    // authorized for (server-side, via RTDB racePermissions).
+    let allRaces: Race[] = [];
+    try {
+      const body = await historyRequest("/api/races");
+      allRaces = (body.items || []) as Race[];
+    } catch {
+      allRaces = [];
+    }
     const nextRaces = allRaces.filter((item) => {
       if (section === "live") {
         return item.sailfish_status === "50"
@@ -129,13 +138,18 @@ export function RaceDashboard({section}: {section: Section}) {
     // live_athlete_state/live_wind_state are no longer read directly from
     // Supabase here - see the Firebase RTDB listener effect below, which
     // owns `athletes`/`wind` state for the currently selected race.
-    const [teamResult, collectorResult, qualityResult, profileResult] = await Promise.all([
-      supabase.from("teams").select("*").eq("race_cd", selected),
+    // teams: also migrated to the backend local-metadata API (PHASE 16).
+    // role: still sourced from the Supabase `profiles` table - page-level
+    // auth/role has NOT been migrated off Supabase this session (see
+    // README.md "Firebase Auth" for why), so this remains as-is rather
+    // than being silently half-migrated.
+    const [teamsResult, collectorResult, qualityResult, profileResult] = await Promise.all([
+      historyRequest(`/api/races/${selected}/teams`).catch(() => ({items: []})),
       supabase.from("collector_status").select("*").eq("race_cd", selected).maybeSingle(),
       supabase.from("data_quality_events").select("*").eq("race_cd", selected).order("created_at", {ascending: false}).limit(30),
       user ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : Promise.resolve({data: null}),
     ]);
-    setTeams((teamResult.data || []) as Team[]);
+    setTeams((teamsResult.items || []) as Team[]);
     setCollector((collectorResult.data || null) as Collector | null);
     setQuality((qualityResult.data || []) as QualityEvent[]);
     setRole(profileResult.data?.role || "viewer");
@@ -284,15 +298,22 @@ function SectionHeading({section}: {section: Section}) {
 }
 
 async function adminRequest(path: string, init?: RequestInit) {
+  // IMPORTANT: backend admin/control endpoints (arm/stop/sync/discover/
+  // history-imports/visibility) were migrated from Supabase JWT auth
+  // (require_admin) to Firebase ID token auth (require_firebase_admin) as
+  // part of the Supabase critical-dependency removal - this call must send
+  // a Firebase token now, not the Supabase session access_token it used to.
+  // Requires the signed-in user to also have a Firebase Auth account with
+  // role=admin (see lib/firebase-auth.ts - dual sign-in is still in place,
+  // see README.md "Firebase Auth" for the known limitation this implies).
   const api = process.env.NEXT_PUBLIC_CONTROL_API_URL;
   if (!api) throw new Error("ยังไม่ได้ตั้งค่าที่อยู่ระบบควบคุม");
-  const supabase = createClient();
-  const {data: {session}} = await supabase.auth.getSession();
-  if (!session) throw new Error("การเข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+  const token = await getFirebaseIdToken();
+  if (!token) throw new Error("การเข้าสู่ระบบ Firebase หมดอายุหรือยังไม่ได้เชื่อมต่อ กรุณาเข้าสู่ระบบใหม่");
   const response = await fetch(`${api.replace(/\/$/, "")}${path}`, {
     ...init,
     headers: {
-      Authorization: `Bearer ${session.access_token}`,
+      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
       ...(init?.headers || {}),
     },
@@ -333,20 +354,26 @@ interface WorkspaceData {
 }
 
 async function loadWorkspaceData(): Promise<WorkspaceData> {
+  // PHASE 16/17: admin control panel data now comes from the backend's
+  // local-metadata/control APIs, not Supabase - matches/races/collector
+  // status/history-import jobs all live in Local PostgreSQL now (nothing
+  // writes the old Supabase tables anymore), so reading them from Supabase
+  // here would silently show stale/empty data even though the arm/stop/
+  // sync buttons themselves still worked.
   const supabase = createClient();
   const {data: {user}} = await supabase.auth.getUser();
-  const [matches, races, collectors, imports, profile] = await Promise.all([
-    supabase.from("matches").select("*").order("synced_at", {ascending: false}),
-    supabase.from("races").select("*,match:matches(name),race_class:race_classes(name,public_live_enabled,public_history_enabled)").order("updated_at", {ascending: false}),
-    supabase.from("collector_status").select("*"),
-    supabase.from("history_imports").select("*").order("updated_at", {ascending: false}),
+  const [matchesBody, racesBody, collectors, imports, profile] = await Promise.all([
+    adminRequest("/api/matches").catch(() => ({items: []})),
+    adminRequest("/api/races").catch(() => ({items: []})),
+    adminRequest("/collectors").catch(() => []),
+    adminRequest("/history-imports").catch(() => ({items: []})),
     user ? supabase.from("profiles").select("role").eq("id", user.id).maybeSingle() : Promise.resolve({data: null}),
   ]);
   return {
-    matches: (matches.data || []) as Match[],
-    races: (races.data || []) as unknown as Race[],
-    collectors: (collectors.data || []) as Collector[],
-    imports: (imports.data || []) as HistoryImport[],
+    matches: (matchesBody.items || []) as Match[],
+    races: (racesBody.items || []) as unknown as Race[],
+    collectors: (Array.isArray(collectors) ? collectors : []) as Collector[],
+    imports: (imports.items || []) as HistoryImport[],
     role: profile.data?.role || "viewer",
   };
 }
@@ -613,8 +640,9 @@ function HistoryWorkspace() {
   const viewRace = data.races.find((item) => item.race_cd === viewRaceCd);
   useEffect(() => {
     if (!viewRaceCd) return setTeams([]);
-    const supabase = createClient();
-    void supabase.from("teams").select("*").eq("race_cd", viewRaceCd).then(({data: rows}) => setTeams((rows || []) as Team[]));
+    void historyRequest(`/api/races/${viewRaceCd}/teams`)
+      .then((body: {items: Team[]}) => setTeams(body.items || []))
+      .catch(() => setTeams([]));
   }, [viewRaceCd]);
 
   async function importRaces(codes: string[]) {

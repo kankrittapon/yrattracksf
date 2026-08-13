@@ -122,7 +122,7 @@ async def ingest_hawkcast(
     x_hawkcast_internal_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
     _check_token(x_hawkcast_internal_token)
-    repository = request.app.state.repository
+    repository = request.app.state.local_repository
     pipeline = request.app.state.pipeline
 
     normalized = [row for raw in body.items[:1000] if (row := _normalize(raw)) is not None]

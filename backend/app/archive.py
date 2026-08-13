@@ -52,6 +52,9 @@ class ArchiveManager:
         self._stop = asyncio.Event()
 
     async def start(self) -> None:
+        if not self.settings.supabase_legacy_archive_enabled:
+            logger.info("Legacy Supabase archive worker disabled (SUPABASE_LEGACY_ARCHIVE_ENABLED=false)")
+            return
         if not self.settings.archive_database_url or (self._task and not self._task.done()):
             return
         self.pool = await asyncpg.create_pool(self.settings.archive_database_url, min_size=1, max_size=4)
