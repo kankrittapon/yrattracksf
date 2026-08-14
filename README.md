@@ -593,9 +593,10 @@ Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
   `require_race_access` — ไม่ใช่ header ที่ client ส่งมาเอง) ผ่าน
   `make_uid_rate_limit_dependency(...)` ซึ่งใช้ FastAPI dependency caching
   ต่อจาก auth dependency ที่ endpoint มีอยู่แล้ว จึงไม่ verify token ซ้ำสอง
-- IP-based limiting (`public_rate_limit`) ยังเก็บไว้เฉพาะ endpoint สาธารณะที่ไม่ login
-  (`/public/archive/athlete-history`) เป็นแค่ตัวกันโจมตีหยาบๆ ไม่ใช่การรับประกัน
-  fairness ต่อผู้ใช้ — ตามเหตุผลข้างต้นเรื่อง Funnel ไม่ forward IP จริง
+- endpoint สาธารณะที่ไม่ login (`/public/*`) มี model แยกต่างหากทั้งหมด — ดูหัวข้อ
+  "Rate limiting หน้าสาธารณะ (Public runtime)" ด้านล่าง เพราะ IP-based limiting
+  ใช้ไม่ได้เลยกับ endpoint เหล่านี้ (ไม่มี Firebase UID ให้ key ด้วย และ Funnel ไม่
+  forward IP จริงเหมือนกับ endpoint ที่ login แล้ว)
 - ระดับ limit (ต่อ UID, sliding window 60 วินาที):
   - `authenticated_read_rate_limit` (120 req/min) — endpoint อ่านข้อมูล
     dashboard ทั้งหมด (`/api/races`, `/api/matches`, `/collectors`,
@@ -605,7 +606,48 @@ Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
     visibility, admin permissions/role, ARM/STOP/override, history retry)
   - `discover_rate_limit` (6 req/min) — เฉพาะ `/races/discover` เพราะยิง
     SailFish API จริงทุกครั้งที่เรียก ราคาแพงกว่า endpoint อื่นมาก
-  - `public_rate_limit` (20 req/min, IP-based) — endpoint สาธารณะที่ไม่ login
+
+### Rate limiting หน้าสาธารณะ (Public runtime, 2026-08-14)
+
+`/public/catalog`, `/public/race`, `/public/archive/athlete-history` ไม่มี
+Firebase UID ให้ key ด้วยเลย (ผู้ใช้ไม่ต้อง login) — endpoint เหล่านี้เคยแชร์
+`public_rate_limit` เดียวกัน (20 req/min, key ด้วย IP ที่เห็นจาก Funnel) ซึ่ง
+พังจริงใน production: **Tailscale Funnel ทำให้ IP ต้นทางของผู้เข้าชมทุกคนไปรวม
+กันเป็นค่าเดียว** (เหตุผลเดียวกับที่ endpoint ที่ login แล้วต้องเปลี่ยนไป key ด้วย
+Firebase UID แทน) เท่ากับว่า limiter เดิมไม่ได้จำกัดต่อผู้เข้าชมเลย แต่จำกัด
+traffic รวมของทั้งเว็บสาธารณะไว้ที่ 20 request/นาที — พิสูจน์แล้วจริงว่าแค่เปิด 3
+tab พร้อมกัน (การใช้งานปกติทั่วไป) ก็ทำให้ 15 จาก 36 request โดน 429 (42%)
+
+**ทางแก้ที่ถูกต้อง**: เมื่อไม่มี identity ที่เชื่อถือได้ต่อผู้เข้าชมในชั้นนี้ (และ
+จะไม่ใช้ header ที่ client กำหนดเอง เช่น `X-Client-ID`/`X-User-ID` เป็น security
+identity เด็ดขาด เพราะปลอมแปลง/หมุนใหม่ได้ตลอด) การป้องกันหลักจึงย้ายไปที่:
+
+1. **Bounded query + caching** (`app/public.py`, `TTLCache`) — จุดป้องกันจริง
+   ไม่ใช่ rate limiter: ผู้เข้าชมพร้อมกันหลายคนที่ Funnel รวม IP ให้เป็นค่าเดียว
+   จะโดน cache ดูดซับ request ซ้ำแทนที่จะยิง Postgres ทุกครั้ง —
+   `/public/catalog`/`/public/race` cache TTL ~5 วินาที (ข้อมูลเปลี่ยนช้า
+   ยอมรับ staleness สั้นๆ ได้), `/public/archive/athlete-history` cache TTL
+   5 นาที (ข้อมูล archive เปลี่ยนไม่ได้แล้วหลัง import เสร็จ — cache ยาวได้อย่าง
+   ปลอดภัย) cache เก็บเฉพาะผลลัพธ์ที่ผ่าน visibility check แล้วเท่านั้น
+   (รวมถึงผลลัพธ์ "ไม่เปิดเผย" แบบ negative cache) ไม่มีทางรั่วข้อมูลรอบส่วนตัว
+2. **Rate limiter แบบ global-keyed อย่างตรงไปตรงมา** (`_global_key` ใน
+   `app/security.py`) — ทุก request แชร์ bucket เดียวกันโดยตั้งใจ ไม่แสร้งทำเป็นว่า
+   IP ที่ Funnel ส่งมาคือตัวแทนผู้เข้าชมแต่ละคน เป็นแค่ circuit breaker ชั้นสุดท้าย
+   ไม่ใช่กลไกหลัก: `public_catalog_rate_limit`/`public_metadata_rate_limit`
+   (600 req/min ทั้งคู่) และ `public_history_rate_limit` (300 req/min) — ตัวเลข
+   มาจากการวัด traffic จริง (poll ทุก 5 วินาทีต่อ tab = ~12 req/min/tab) บวก
+   margin ให้รองรับผู้เข้าชมพร้อมกันหลายสิบคนได้สบายๆ
+3. **Bounded query parameters** ที่มีอยู่แล้วยังคงไว้ (`PUBLIC_ARCHIVE_ATHLETE_QUERY`):
+   จำกัดสูงสุด 10,000 แถวต่อ request, `sample_seconds` ถูก clamp ทั้งใน FastAPI
+   (`Query(ge=1, le=60)`) และซ้ำอีกชั้นใน SQL
+4. **Firebase RTDB** สำหรับ live telemetry ยังใช้ Security Rules ป้องกันเหมือนเดิม
+   ไม่ผ่าน rate limiter นี้เลย (ไม่ proxy live update ผ่าน FastAPI)
+
+**ทดสอบจริงผ่าน production Funnel**: จำลอง 3 tab พร้อมกัน poll ทุก 5 วินาที
+นาน 60 วินาที (เหมือนที่พิสูจน์ปัญหาเดิม) → **0/36 requests โดน 429**; ขยายเป็น
+6 tab พร้อมกัน (catalog + poll + history) → **0/84 requests โดน 429**; burst
+test 700 request รัวๆ ไปที่ `/public/catalog` → 594 ผ่าน, 106 โดน 429 ถูกต้อง
+(พิสูจน์ว่า circuit breaker ยังทำงานอยู่จริงเมื่อเกิน 600/min)
 - Frontend polling ที่มีอยู่แล้ว (`useVisibleInterval`, 3–10 วินาทีต่อจุด,
   pause เมื่อ tab ไม่ visible) ตรวจสอบแล้วว่าไม่มี retry-on-429 หรือ request
   storm — ทุก request ใน `loadWorkspaceData()` มี `.catch()` แยกต่อ request
@@ -625,6 +667,13 @@ Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
    `RestartCount` เพิ่มขึ้นหรือไม่ — ถ้ามีคือปัญหาอื่นนอกเหนือ rate limit
 5. ห้ามแก้ปัญหาด้วยการปิด rate limiting ทั้งหมดหรือเพิ่ม limit แบบไม่จำกัด —
    ให้หาสาเหตุก่อนเสมอ (ดู root-cause ด้านบนเป็นตัวอย่าง)
+6. **429 บนหน้าสาธารณะ (`/public/*`) โดยเฉพาะ**: อย่าคิดว่า IP ที่เห็นคือผู้เข้าชม
+   จริงคนใดคนหนึ่ง — Funnel รวม IP ของทุกคนไว้เป็นค่าเดียวเสมอ 429 ที่เกิดขึ้นคือ
+   traffic **รวม** ของทั้งเว็บสาธารณะเกิน budget (600/min สำหรับ
+   catalog/metadata, 300/min สำหรับ history) ไม่ใช่ผู้เข้าชมคนใดคนหนึ่งเจาะจง —
+   ถ้าเกิดขึ้นบ่อยระหว่างใช้งานปกติ ให้ตรวจ cache hit rate ก่อน (TTLCache ใน
+   `app/public.py` ควรดูดซับ request ซ้ำเกือบทั้งหมดอยู่แล้ว) มากกว่าจะขยับ
+   ตัวเลข limit ขึ้นตรงๆ
 
 ### Secrets
 

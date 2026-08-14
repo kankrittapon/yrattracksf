@@ -194,8 +194,45 @@ control_rate_limit = SimpleRateLimiter(limit=60, window_seconds=60, key_func=_ui
 # from ordinary control actions.
 discover_rate_limit = SimpleRateLimiter(limit=6, window_seconds=60, key_func=_uid_key)
 
-# Stricter and unauthenticated: protects the archive Postgres pool
-# (max_size=4) from being exhausted by anonymous public traffic. IP-keyed
-# only because there is no verified identity available here - per the
-# caveat above, this is a coarse abuse guard, not a per-user guarantee.
-public_rate_limit = SimpleRateLimiter(limit=20, window_seconds=60, key_func=lambda r: _peer_address(r) or "unknown")
+def _global_key(_: Request) -> str:
+    """Every anonymous public request shares this one bucket, on purpose.
+
+    Verified live (2026-08-14): 3 concurrent anonymous browser tabs doing
+    completely ordinary polling collapsed 15/36 requests into 429s under
+    the old IP-keyed public_rate_limit(20/min) - because, per the same
+    Funnel behavior documented on SimpleRateLimiter above, every anonymous
+    visitor's connecting address collapses onto the same value, so an
+    IP-keyed limiter was never actually rate-limiting per visitor: it was
+    silently rate-limiting the entire public site's aggregate traffic to
+    20 requests/minute. Pretending the Funnel relay address is a unique
+    visitor identity was the bug, not a low limit - so the fix is not a
+    bigger IP-keyed number, it's being honest that this key is global and
+    sizing the limit as a coarse circuit-breaker accordingly. Per-visitor
+    fairness is structurally impossible at this layer without a client
+    identity signal this codebase has decided not to trust (see PHASE 3
+    of the public-rate-limit fix: no unsigned X-Client-ID/X-User-ID header
+    is ever treated as a security identity). Real abuse protection comes
+    from bounded queries + short-lived response caching (app/public.py),
+    not from this number - this limiter exists only as a last-resort
+    circuit breaker if caching and query bounds are somehow bypassed.
+    """
+    return "global"
+
+
+# Catalog: fetched once per page load, cheap, cached (see app/public.py
+# _CATALOG_CACHE) - sized generously above any plausible legitimate
+# aggregate load, since cache hits already absorb most repeat traffic.
+public_catalog_rate_limit = SimpleRateLimiter(limit=600, window_seconds=60, key_func=_global_key)
+
+# Race metadata: polled every 5s per open tab (~12/min/tab) - measured
+# live, 3 concurrent tabs alone produce ~36/min. Cached for a few seconds
+# (app/public.py _RACE_CACHE) so concurrent pollers of the same race
+# mostly hit cache, not Postgres. Sized for dozens of concurrent viewers.
+public_metadata_rate_limit = SimpleRateLimiter(limit=600, window_seconds=60, key_func=_global_key)
+
+# Archive history: navigation-driven (team/race switches), not polled:
+# expected frequency is much lower than metadata polling, but each query
+# is heavier - see PUBLIC_ARCHIVE_ATHLETE_QUERY's bounds (max 10000 rows,
+# clamped sample_seconds) in app/main.py, plus a longer-TTL cache
+# (archived data is immutable) in app/public.py.
+public_history_rate_limit = SimpleRateLimiter(limit=300, window_seconds=60, key_func=_global_key)

@@ -2,6 +2,39 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-08-14 (ต่อ)
+
+### แก้ไข: หน้าสาธารณะโดน 429 หลังย้ายออกจาก Supabase (production blocker)
+
+- Root cause: `/public/catalog`, `/public/race`, `/public/archive/athlete-history`
+  แชร์ `public_rate_limit` เดียวกัน (20/min, key ด้วย IP) — เหมือนปัญหา
+  rate-limit ของ endpoint ที่ login แล้วก่อนหน้านี้ทุกประการ: Tailscale Funnel
+  รวม IP ของผู้เข้าชมทุกคนไว้เป็นค่าเดียว ทำให้ limiter นี้ไม่ได้จำกัดต่อคนเลย
+  แต่จำกัด traffic รวมของทั้งเว็บสาธารณะไว้ที่ 20/min พิสูจน์จริงว่าเปิด 3 tab
+  พร้อมกัน (ใช้งานปกติ) ทำให้ 15/36 request โดน 429 (42%)
+- endpoint สาธารณะไม่มี Firebase UID ให้ key ด้วย (ไม่ login) จึงแก้แบบเดียวกับ
+  endpoint ที่ login แล้วไม่ได้ — เปลี่ยนมาใช้ global-keyed limiter อย่างตรงไปตรงมา
+  (`_global_key`) แทนที่จะแสร้งทำเป็นว่า IP คือ identity ต่อผู้เข้าชม บวก
+  short-TTL response cache (`app/public.py: TTLCache`) เป็นการป้องกันหลักจริงๆ —
+  catalog/race cache 5 วินาที, archive history cache 5 นาที (ข้อมูลเปลี่ยนไม่ได้
+  แล้วหลัง import) แยก limiter เป็น 3 กลุ่มตามพฤติกรรมจริงที่วัดได้
+  (`public_catalog_rate_limit`/`public_metadata_rate_limit` 600/min,
+  `public_history_rate_limit` 300/min)
+- เพิ่ม explicit bound `sample_seconds` (`Query(ge=1, le=60)`) ให้
+  `/public/archive/athlete-history` เป็น defense-in-depth เสริมจาก SQL clamp
+  ที่มีอยู่แล้ว
+- ตรวจสอบแล้ว: frontend ไม่มี retry-on-429 หรือ duplicate fetch ที่ไม่จำเป็น
+  อยู่แล้ว (ไม่ต้องแก้ฝั่ง frontend)
+- ตรวจสอบ 404 ของรอบ `0fc27b82b6e749059bb1a3be31967b74` แยกต่างหาก: ถูกต้อง
+  แล้ว เพราะรอบนี้ยังไม่จบ (`sailfish_status=10`) ไม่มีข้อมูลย้อนหลังให้แสดง
+  ไม่ใช่ปัญหาเดียวกับ rate limit
+- ทดสอบจริงผ่าน production Funnel: 3 tab พร้อมกัน 60 วินาที → 0/36 429;
+  6 tab พร้อมกัน → 0/84 429; burst 700 request → 594 ผ่าน/106 โดน 429 ถูกต้อง
+  (circuit breaker ยังทำงาน)
+- Re-verify Firebase RTDB public-live rules บน production project จริง
+  (`tracker-e732d-default-rtdb`, deploy แล้วโดย operator): anonymous อ่านรอบ
+  public ได้ (200), อ่านรอบที่ไม่ได้ flag ไม่ได้ (401), เขียนไม่ได้เลย (401)
+
 ## 2026-08-14
 
 ### แก้ไข: หน้าสาธารณะ (/public) ยังพึ่ง Supabase อยู่ (production blocker)

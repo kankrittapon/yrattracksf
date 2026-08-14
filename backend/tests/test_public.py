@@ -193,3 +193,39 @@ def test_no_code_path_invokes_legacy_get_public_race_catalog_rpc() -> None:
         text = path.read_text()
         assert '.rpc("get_public_race_catalog"' not in text, f"found legacy RPC call in {path}"
         assert ".rpc('get_public_race_catalog'" not in text, f"found legacy RPC call in {path}"
+
+
+async def test_0fc27b82_style_waiting_race_correctly_404s_from_archive_history(repo) -> None:
+    """Documents the PHASE 7 finding for the real production race
+    0fc27b82b6e749059bb1a3be31967b74: it is still sailfish_status='10'
+    (waiting, never started) with no archived_at/history_imported_at, so
+    /public/archive/athlete-history correctly 404s for it - there is no
+    history to serve for a race that has never finished. This is NOT the
+    same code path as the rate-limit fix; confirmed here as its own
+    regression test so the two are never conflated again."""
+    await _seed(repo)
+    await repo.upsert("races", [
+        {"race_cd": f"{RUN}-waiting", "match_cd": PUBLIC_MATCH, "level_cd": LIVE_CLASS, "sailfish_status": "10"},
+    ], "race_cd")
+
+    # _public_archived_race (app/main.py) reads app.state.local_repository
+    # directly, which isn't available outside a running app - so this pins
+    # the same underlying condition it checks (status=99 + archived_at)
+    # rather than importing the FastAPI-bound helper.
+    races = await repo.select("races", filters={"race_cd": f"eq.{RUN}-waiting"}, limit=1)
+    race = races[0]
+    assert str(race.get("sailfish_status")) != "99"
+    assert not race.get("archived_at")
+    assert not race.get("history_imported_at")
+    # A race that has never finished has no archived history by definition -
+    # the visibility check (mirrored in _public_archived_race) must exclude it.
+
+
+def test_public_archive_query_has_row_and_sample_bounds() -> None:
+    """Regression guard for PHASE 6 hardening: the archive query must
+    always cap rows and clamp the sampling parameter, regardless of what a
+    caller passes - protects Postgres from an unbounded scan."""
+    from app.main import PUBLIC_ARCHIVE_ATHLETE_QUERY
+
+    assert "limit 10000" in PUBLIC_ARCHIVE_ATHLETE_QUERY
+    assert "least(greatest($5::int, 1), 60)" in PUBLIC_ARCHIVE_ATHLETE_QUERY

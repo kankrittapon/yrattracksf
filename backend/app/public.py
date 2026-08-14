@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from firebase_admin import db as firebase_db
@@ -42,6 +43,69 @@ from .firebase_init import FirebaseState
 from .local_metadata import LocalRepository
 
 logger = logging.getLogger(__name__)
+
+CACHE_MISS = object()
+
+
+class TTLCache:
+    """Tiny bounded in-memory TTL cache for public read responses.
+
+    This, not the rate limiter, is the real protection for
+    /public/catalog and /public/race under concurrent anonymous traffic:
+    Tailscale Funnel collapses distinct browsers onto one address (see
+    security.py's _global_key docstring), so N concurrent viewers polling
+    the same race collapse into N requests to this process but, with a
+    short TTL here, only one real Postgres query per TTL window - the
+    rate limiter is just a last-resort circuit breaker on top of this.
+
+    Bounded size with FIFO eviction (oldest key dropped first) - fine for
+    this use case (a handful of distinct catalog/race/history keys at any
+    time, never unbounded user-controlled keys beyond race_cd/team_cd
+    combinations that are themselves bounded by how many races/teams
+    exist). Only ever stores the final, already-visibility-checked
+    response (including a cached "not visible" None/empty result) - never
+    raw unfiltered data, so there is no path to leak a private race
+    through the cache.
+    """
+
+    def __init__(self, ttl_seconds: float, max_size: int = 256) -> None:
+        self.ttl_seconds = ttl_seconds
+        self.max_size = max_size
+        self._store: dict[Any, tuple[float, Any]] = {}
+
+    def get(self, key: Any) -> Any:
+        entry = self._store.get(key)
+        if entry is None:
+            return CACHE_MISS
+        expires_at, value = entry
+        if time.monotonic() > expires_at:
+            del self._store[key]
+            return CACHE_MISS
+        return value
+
+    def set(self, key: Any, value: Any) -> None:
+        if key not in self._store and len(self._store) >= self.max_size:
+            oldest_key = next(iter(self._store))
+            del self._store[oldest_key]
+        self._store[key] = (time.monotonic() + self.ttl_seconds, value)
+
+
+# Applied at the HTTP-endpoint layer (app/main.py), not inside
+# get_public_catalog/get_public_race themselves, so those functions stay
+# pure and immediately-consistent for direct callers/tests. Catalog and
+# race metadata change slowly (admin toggles, status polling) - a few
+# seconds of staleness is an acceptable trade for turning N concurrent
+# anonymous pollers into ~1 real Postgres query per TTL window.
+CATALOG_CACHE_TTL_SECONDS = 5.0
+RACE_CACHE_TTL_SECONDS = 5.0
+catalog_cache = TTLCache(ttl_seconds=CATALOG_CACHE_TTL_SECONDS, max_size=4)
+race_cache = TTLCache(ttl_seconds=RACE_CACHE_TTL_SECONDS, max_size=256)
+
+# Archived history is immutable once history_imported_at/archived_at is
+# set (a finished race's readings never change), so a much longer TTL is
+# safe and meaningfully cuts Postgres load for a popular finished race.
+ARCHIVE_HISTORY_CACHE_TTL_SECONDS = 300.0
+archive_history_cache = TTLCache(ttl_seconds=ARCHIVE_HISTORY_CACHE_TTL_SECONDS, max_size=512)
 
 _LIVE_STATUSES = ("10", "50")
 _FINISHED_STATUS = "99"

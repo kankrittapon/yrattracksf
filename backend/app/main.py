@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .archive import ArchiveManager
@@ -22,7 +22,15 @@ from .firebase_init import init_firebase, shutdown_firebase
 from .firebase_live import FirebaseLivePublisher
 from .history import HistoryImportManager
 from .local_metadata import LocalRepository
-from .public import PublicVisibilitySync, get_public_catalog, get_public_race
+from .public import (
+    CACHE_MISS,
+    PublicVisibilitySync,
+    archive_history_cache,
+    catalog_cache,
+    get_public_catalog,
+    get_public_race,
+    race_cache,
+)
 from .repository import Repository
 from .sailfish import SailfishClient
 from .telemetry_pipeline import TelemetryPipeline
@@ -45,7 +53,9 @@ from .security import (
     control_rate_limit,
     discover_rate_limit,
     make_uid_rate_limit_dependency,
-    public_rate_limit,
+    public_catalog_rate_limit,
+    public_history_rate_limit,
+    public_metadata_rate_limit,
     require_tailnet_source,
 )
 
@@ -524,35 +534,64 @@ async def archive_athlete_history(
     return [dict(row) for row in rows]
 
 
-@app.get("/public/catalog", dependencies=[Depends(public_rate_limit)])
+@app.get("/public/catalog", dependencies=[Depends(public_catalog_rate_limit)])
 async def public_catalog() -> dict[str, Any]:
     """Local-PostgreSQL-backed replacement for the legacy Supabase RPC
     get_public_race_catalog - see app/public.py for the ported visibility
-    semantics."""
+    semantics. Cached briefly (catalog_cache) - the real defense against
+    concurrent anonymous traffic (which Tailscale Funnel collapses onto
+    one address, see security.py's _global_key) is this cache turning many
+    browser-side requests into ~1 Postgres query per TTL window, not the
+    rate limiter, which is sized as a coarse circuit breaker on top."""
+    cached = catalog_cache.get("catalog")
+    if cached is not CACHE_MISS:
+        return cached
     items = await get_public_catalog(app.state.local_repository)
-    return {"items": items, "total": len(items)}
+    response = {"items": items, "total": len(items)}
+    catalog_cache.set("catalog", response)
+    return response
 
 
-@app.get("/public/race", dependencies=[Depends(public_rate_limit)])
+@app.get("/public/race", dependencies=[Depends(public_metadata_rate_limit)])
 async def public_race(race_cd: str) -> dict[str, Any]:
     """Local-PostgreSQL-backed replacement for the legacy Supabase RPC
     get_public_race's metadata fields - live telemetry is intentionally
-    not embedded here, see app/public.py module docstring."""
+    not embedded here, see app/public.py module docstring. Cached briefly
+    per race_cd (race_cache) for the same reason as public_catalog above -
+    this endpoint is polled every 5s per open browser tab."""
+    cached = race_cache.get(race_cd)
+    if cached is not CACHE_MISS:
+        if cached is None:
+            raise HTTPException(status_code=404, detail="Race not available")
+        return cached
     result = await get_public_race(app.state.local_repository, race_cd)
+    race_cache.set(race_cd, result)
     if result is None:
         raise HTTPException(status_code=404, detail="Race not available")
     return result
 
 
-@app.get("/public/archive/athlete-history", dependencies=[Depends(public_rate_limit)])
+@app.get("/public/archive/athlete-history", dependencies=[Depends(public_history_rate_limit)])
 async def public_archive_athlete_history(
     race_cd: str,
     team_cd: str,
     from_ms: int | None = None,
     to_ms: int | None = None,
-    sample_seconds: int = 1,
+    sample_seconds: int = Query(default=1, ge=1, le=60),
 ):
+    """Bounded (query itself caps at 10000 rows, sample_seconds clamped to
+    1-60 both here and again defensively in SQL) and cached: archived data
+    is immutable once a race is finished, so a much longer TTL
+    (archive_history_cache, 5 minutes) is safe and meaningfully cuts
+    Postgres load for a popular finished race's replay/CSV export."""
+    cache_key = (race_cd, team_cd, from_ms, to_ms, sample_seconds)
+    cached = archive_history_cache.get(cache_key)
+    if cached is not CACHE_MISS:
+        if cached is None:
+            raise HTTPException(status_code=404, detail="Race not available")
+        return cached
     if not await _public_archived_race(race_cd):
+        archive_history_cache.set(cache_key, None)
         raise HTTPException(status_code=404, detail="Race not available")
     pool = app.state.pipeline.local_db.pool
     if not pool:
@@ -561,7 +600,9 @@ async def public_archive_athlete_history(
         rows = await connection.fetch(
             PUBLIC_ARCHIVE_ATHLETE_QUERY, race_cd, team_cd, from_ms, to_ms, sample_seconds
         )
-    return [dict(row) for row in rows]
+    result = [dict(row) for row in rows]
+    archive_history_cache.set(cache_key, result)
+    return result
 
 
 MAX_TRACK_POINTS = 5000
