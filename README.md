@@ -587,10 +587,107 @@ curl -s http://<tailscale-ip>:8090/api/hawkcast/status | jq
 - **Bridge เข้าไม่ได้จาก Extension**: เช็คว่า `serverUrl` ใน Extension options ชี้ไปที่
   tailscale IP ของเครื่องถูกต้อง (`http://<tailscale-ip>:8090/api/hawkcast/ingest`) และ
   เครื่องที่รัน Extension อยู่ใน tailnet/LAN เดียวกันจริง
+- **HawkCast แสดงความเร็ว/COG บนเว็บต้นทางแต่ YRAT แสดง "—" (แก้แล้ว 2026-08-14)**:
+  root cause เดิมคือ `app/hawkcast.py::_normalize` บังคับให้ทุก GPS reading ต้องมี
+  ranking-joined `athlete` object ก่อนถึงจะ accept แถวนั้น — ตรวจกับข้อมูลจริงจาก
+  production (109,502 GPS packets) พบว่า **22.5% ถูก drop ทิ้งทั้งแถว** (รวมค่า
+  speed/heading ที่ถูกต้องอยู่แล้วด้วย) เพราะ ranking ของ device นั้นยังมาไม่ถึง —
+  ไม่ใช่ปัญหา field mapping/unit ผิด (แถวที่ accept ได้ sog_knots/cog_degree ถูกต้อง
+  100% เสมอ) แก้โดยแยก canonical telemetry (lat/lon/speed/heading) ออกจาก identity
+  enrichment (rank/sail_no/name) อย่างเด็ดขาด — telemetry ไม่ต้องรอ ranking อีกต่อไป
+  ยืนยันแล้วว่า drop เหลือ 0/115,871 หลังแก้ (real production data เดียวกัน)
+- **Athlete ปรากฏใน roster แต่ค่าติดค้าง (stale)**: ถ้าเห็นก่อน 2026-08-14 อาจเป็น
+  entry เก่าที่ key ด้วย `hawkcast:{athlete_id}` (scheme เดิม) ที่หยุดอัปเดตแล้วเพราะ
+  โค้ดใหม่เขียนไปที่ `hawkcast:device:{device_id}` แทน — entry เก่าจะไม่ถูกลบอัตโนมัติ
+  จาก Firebase RTDB (ไม่มีการ backfill/cleanup ย้อนหลัง) แต่จะไม่อัปเดตอีกและไม่ส่งผลต่อ
+  การทำงานปกติ
 - Reading จาก Hawkcast normalize แล้วเข้า pipeline เดียวกับ SailFish
   (`pipeline.ingest_athlete(...)`, คอลัมน์ `source="hawkcast"`) metadata
   (`matches`/`races`/`teams`/`devices`) upsert ผ่าน `LocalRepository` (Local PostgreSQL)
   เหมือน SailFish ไม่ใช่ Supabase
+
+## Multi-source telemetry architecture (SailFish + HawkCast, 2026-08-14)
+
+```text
+             Source-specific ingest
+                     │
+        ┌────────────┴────────────┐
+        │                         │
+  SailFishClient            HawkCast Extension/Bridge
+  (app/collector.py,        (app/hawkcast.py::_normalize)
+   app/decoder.py)                │
+        │                         │
+        └────────────┬────────────┘
+                      │
+        Canonical telemetry reading dict
+        (race_cd, team_cd, source, captured_at_ms,
+         sog_knots, cog_degree, latitude, longitude)
+                      │
+          Common TelemetryPipeline (source-agnostic)
+                      │
+        ┌─────────────┴─────────────┐
+        │                           │
+  Local PostgreSQL            Firebase RTDB (live)
+  (athlete_readings /               │
+   telemetry_athlete_readings,      │
+   raw_metadata carries             │
+   source-specific extras)          │
+        └─────────────┬─────────────┘
+                      │
+                  Frontend
+```
+
+Both sources share the same `matches`/`race_classes`/`races`/`teams`/`devices`
+tables, the same `TelemetryPipeline`, the same Firebase RTDB `/live/{race_cd}`
+shape, and the same public-visibility mechanism (`matches.is_public`,
+`race_classes.public_live_enabled`/`public_history_enabled`,
+`/publicRaces/{raceId}`) — there is no separate HawkCast copy of any of these.
+IDs are namespaced (`hawkcast:{event_id}` / `hawkcast:{heat_id}` /
+`hawkcast:device:{device_id}`) so they can never collide with SailFish IDs.
+
+### Canonical fields (common to both sources)
+
+| Field | Unit | Notes |
+|---|---|---|
+| `race_cd`, `team_cd`, `match_cd`, `level_cd`, `device_cd` | — | namespaced per source |
+| `source` | `"sailfish"` \| `"hawkcast"` | |
+| `captured_at_ms` | epoch ms UTC | |
+| `sog_knots` | knots | HawkCast's `data.speed` is used as-is (see note below) |
+| `cog_degree` | degrees [0,360) | HawkCast's `data.heading` used as-is |
+| `latitude`, `longitude` | decimal degrees | |
+
+**HawkCast speed unit**: the raw payload does not label a unit. Inferred (not
+assumed) from two independent, internally-consistent signals in real captured
+data: the GPS payload's `data.speed`/`speed_5s`/`speed_10s` and the separate
+ranking payload's `sailor_speed` field land in the same numeric range for the
+same athlete at the same time, and that range (0–17ish) matches plausible
+dinghy/windsurfing knots, not km/h (÷1.852 would produce implausibly slow
+values for a "fast" reading). No conversion is applied - `data.speed` is
+treated as already being in knots, matching the pre-existing (unchanged)
+mapping in `app/hawkcast.py`.
+
+### Source-specific fields
+
+| Concept | SailFish | HawkCast |
+|---|---|---|
+| Ranking/rank | not tracked as a live field | `athlete.rank`, published to `/live/{race_cd}/athletes/{team_cd}/rank` |
+| Sail number / display name / nationality | from SailFish team roster | from HawkCast ranking broadcast (`sailor_number`/`sailor_name`), joined asynchronously - see below |
+| `relative_signed_degree`, `relative_angle_degree`, `upwind_vmg_knots`, `vmc_knots` | computed during history import from archived wind+athlete readings (`app/history.py`) | **not computed for HawkCast** - HawkCast has no equivalent wind-instrument reading to compute these against; stays `null`, never fabricated |
+| Raw source payload | `raw_metadata: {source: "sailfish"}` | `raw_metadata` carries `athlete_id`, `rank`, `rem_dist`, `lap`, etc. |
+
+### HawkCast identity: device_id, not athlete_id
+
+`team_cd` is `hawkcast:device:{device_id}` (the physical GPS tracker's ID),
+**not** `hawkcast:{athlete_id}`. Verified against real captured production
+data (2 real heats sampled): `device_id` is stable 1:1 with `athlete_id`
+*within* a single heat (0 conflicts), and is only ever reassigned to a
+different athlete *across* different heats (a shared rental GPS-tracker
+fleet) - which `race_cd` already disambiguates. Canonical GPS/motion
+telemetry (`data.lat/lon/speed/heading`) is accepted and recorded
+**regardless of whether ranking/identity data has arrived yet** for that
+device - ranking is a separate, asynchronously-arriving enrichment, not a
+precondition for recording valid telemetry (see Troubleshooting below for
+why this mattered).
 
 ## การเชื่อมต่อและความปลอดภัย
 

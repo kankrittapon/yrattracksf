@@ -58,6 +58,36 @@ def _nationality(sail_no: str | None) -> str | None:
 
 
 def _normalize(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Canonical GPS/motion telemetry (lat/lon/speed/heading/captured_at) is
+    self-sufficient - it must not be gated on ranking/identity data being
+    available yet. Ranking broadcasts (sail number, display name,
+    nationality, rank) are a separate, source-specific, asynchronously-
+    arriving enrichment, not a precondition for recording a valid GPS
+    reading.
+
+    This used to require `athlete is not None` (the ranking-joined
+    identity object the bridge attaches, see hawkcast-bridge-v2.1/
+    hawkcast_bridge.py's rankings_by_heat) before accepting ANY row -
+    measured against real captured production telemetry (2026-08-14,
+    109,502 real gps packets), that dropped 24,693 rows (22.5%) outright,
+    and any device whose first ranking broadcast simply hadn't arrived yet
+    got zero telemetry recorded at all (explains "athlete shows in the
+    roster with COG/Speed stuck at --": the athlete's roster entry came
+    from an earlier successful join, but is not receiving any further
+    updates because every subsequent GPS ping for that device keeps
+    missing the join and silently dropping - the accepted-row values
+    themselves were never null; sog_knots/cog_degree were 100% populated
+    on the 84,809 accepted rows in the same sample, so this was purely a
+    row-acceptance bug, not a field-mapping/unit bug).
+
+    Fix: accept the GPS row regardless, and key team identity on
+    device_id (verified stable 1:1 with athlete_id WITHIN a single heat in
+    real data - device_id is only ever reused for a different athlete
+    ACROSS different heats, e.g. a shared rental GPS tracker fleet
+    reassigned between races, and race_cd already scopes by heat_id) so
+    telemetry for a not-yet-ranked device is never lost or misattributed
+    once ranking does arrive.
+    """
     if str(item.get("type") or "") != "gps":
         return None
 
@@ -67,16 +97,13 @@ def _normalize(item: dict[str, Any]) -> dict[str, Any] | None:
     data = item.get("data") if isinstance(item.get("data"), dict) else {}
     athlete = item.get("athlete") if isinstance(item.get("athlete"), dict) else None
 
-    if event_id is None or heat_id is None or athlete is None:
+    device_id = str(data.get("device_id") or (athlete or {}).get("device_id") or "").strip()
+    if event_id is None or heat_id is None or not device_id:
         return None
 
-    athlete_id = athlete.get("athlete_id")
-    device_id = str(data.get("device_id") or athlete.get("device_id") or "").strip()
-    if athlete_id in (None, "") or not device_id:
-        return None
-
-    sail_no = str(athlete.get("sailor_number") or "").strip() or None
-    team_name = str(athlete.get("sailor_name") or "").strip() or None
+    sail_no = str(athlete.get("sailor_number") or "").strip() or None if athlete else None
+    team_name = str(athlete.get("sailor_name") or "").strip() or None if athlete else None
+    rank = _as_int(athlete.get("rank")) if athlete else None
     captured_at_ms = _iso_to_ms(item.get("captured_at"))
 
     return {
@@ -86,31 +113,33 @@ def _normalize(item: dict[str, Any]) -> dict[str, Any] | None:
         "match_cd": f"hawkcast:{event_id}",
         "level_cd": f"hawkcast:{event_id}:default",
         "race_cd": f"hawkcast:{heat_id}",
-        "team_cd": f"hawkcast:{athlete_id}",
+        "team_cd": f"hawkcast:device:{device_id}",
         "device_cd": device_id,
         "team_name": team_name,
         "sail_no": sail_no,
         "nationality": _nationality(sail_no),
+        "has_identity": athlete is not None,
         "captured_at_ms": captured_at_ms,
         "received_at_ms": int(datetime.now(UTC).timestamp() * 1000),
         "sog_knots": _as_float(data.get("speed")),
         "cog_degree": _as_float(data.get("heading")),
         "latitude": _as_float(data.get("lat")),
         "longitude": _as_float(data.get("lon")),
-        "rank": _as_int(athlete.get("rank")),
+        "rank": rank,
         "raw": {
             "source": "hawkcast",
             "event_id": event_id,
             "heat_id": heat_id,
             "tenant_id": tenant_id,
+            "athlete_id": (athlete or {}).get("athlete_id"),
             "gps_time": data.get("gps_time"),
             "speed_5s": data.get("speed_5s"),
             "speed_10s": data.get("speed_10s"),
-            "rank": _as_int(athlete.get("rank")),
-            "rem_dist": athlete.get("rem_dist"),
-            "rem_dist_km": athlete.get("rem_dist_km"),
-            "lap": athlete.get("lap"),
-            "is_goal": athlete.get("is_goal"),
+            "rank": rank,
+            "rem_dist": (athlete or {}).get("rem_dist"),
+            "rem_dist_km": (athlete or {}).get("rem_dist_km"),
+            "lap": (athlete or {}).get("lap"),
+            "is_goal": (athlete or {}).get("is_goal"),
         },
     }
 
@@ -177,19 +206,30 @@ async def ingest_hawkcast(
             },
             "updated_at": now_iso,
         }
-        teams[(race_cd, team_cd)] = {
-            "race_cd": race_cd,
-            "team_cd": team_cd,
-            "team_name": row["team_name"],
-            "sail_no": row["sail_no"],
-            "nationality": row["nationality"],
-            "device_cd": device_cd,
-            "raw_metadata": {
-                "source": "hawkcast",
-                "athlete_id": team_cd.removeprefix("hawkcast:"),
-                "rank": row["rank"],
-            },
-        }
+        # Only overwrite team identity (name/sail_no/nationality) when this
+        # row actually carries a ranking-joined athlete - a row without
+        # one (has_identity=False) must never clobber identity already
+        # known from an earlier row in this same batch (or, via upsert,
+        # from an earlier ingest call) with nulls. A brand-new device with
+        # no identity yet still gets a placeholder row so its telemetry
+        # has somewhere to attach - upsert() fills in identity once a
+        # ranking-carrying row arrives, without ever nulling it back out
+        # within this batch.
+        existing_team = teams.get((race_cd, team_cd))
+        if row["has_identity"] or existing_team is None:
+            teams[(race_cd, team_cd)] = {
+                "race_cd": race_cd,
+                "team_cd": team_cd,
+                "team_name": row["team_name"],
+                "sail_no": row["sail_no"],
+                "nationality": row["nationality"],
+                "device_cd": device_cd,
+                "raw_metadata": {
+                    "source": "hawkcast",
+                    "athlete_id": row["raw"].get("athlete_id"),
+                    "rank": row["rank"],
+                },
+            }
         devices[(race_cd, device_cd)] = {
             "race_cd": race_cd,
             "device_cd": device_cd,

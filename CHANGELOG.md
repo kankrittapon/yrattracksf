@@ -2,6 +2,47 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-08-14 (ต่อ x3)
+
+### แก้ไข: HawkCast แสดง Speed/COG เป็น "—" แม้ต้นทางมีค่าจริง
+
+- Root cause (ยืนยันด้วยข้อมูลจริงจาก production, ไม่ใช่การเดา): 
+  `backend/app/hawkcast.py::_normalize` เดิมบังคับให้ GPS reading ทุกแถวต้องมี
+  ranking-joined `athlete` object ก่อนถึงจะ accept — วัดกับ real captured
+  telemetry จริง 109,502 GPS packets พบว่า **22.5% (24,693 แถว) ถูก drop ทิ้งทั้งแถว**
+  รวมถึงค่า speed/heading ที่ถูกต้องอยู่แล้วด้วย เพราะ ranking broadcast ของ device
+  นั้นยังมาไม่ถึง ณ เวลานั้น — แถวที่ accept ได้มี sog_knots/cog_degree ถูกต้อง 100%
+  เสมอ (0 null ในทุกแถวที่ accept) พิสูจน์ว่าไม่ใช่ปัญหา field-mapping/unit
+- แก้โดยแยก canonical telemetry (lat/lon/speed/heading/เวลา) ออกจาก identity
+  enrichment (rank/sail_no/ชื่อ) — telemetry ไม่ต้องรอ ranking join อีกต่อไป
+- เปลี่ยน team identity จาก `hawkcast:{athlete_id}` เป็น `hawkcast:device:{device_id}`
+  — ยืนยันด้วยข้อมูลจริงว่า `device_id` เสถียร 1:1 กับ `athlete_id` **ภายใน heat
+  เดียวกัน** เสมอ (0 conflict ใน 2 heat ที่ตรวจ) ถูก reuse ข้าม heat เท่านั้น (fleet
+  GPS tracker ใช้ร่วมกันข้ามรอบ) ซึ่ง `race_cd` (namespaced ด้วย heat_id) แยกให้แล้ว
+  โดยธรรมชาติ
+- ป้องกัน identity ถูก null ทับ: batch ที่ไม่มี ranking join จะไม่เขียนทับ
+  team_name/sail_no/nationality ที่รู้อยู่แล้วจาก batch ก่อนหน้า
+- ยืนยันผลจริงหลังแก้: replay ข้อมูล production เดิม 115,871 GPS packets → **0 แถว
+  ถูก drop** (จาก 22.5% เดิม), sog_knots/cog_degree ยัง 100% ถูกต้องเหมือนเดิม
+- ทดสอบกับ HawkCast production traffic จริงที่กำลังวิ่งอยู่ (ไม่ได้แตะต้อง/แทรกแซง
+  การแข่งขันจริง เป็นการสังเกตอย่างเดียว): `packets_total` เพิ่มต่อเนื่อง,
+  `dropped_raw_packets_total`/`dropped_normalized_packets_total`/`write_errors`/
+  `firebase_errors_total` = 0 ทั้งหมด, local DB write latency ~6.8ms, Firebase sync
+  latency ~55.5ms (ต่ำกว่าเป้า p95<250ms/live delay<2s มาก) ตรวจ Firebase RTDB จริง
+  พบ athlete node ใหม่ที่ key ด้วย `hawkcast:device:{deviceId}` มี speed/heading/rank
+  ครบถ้วนถูกต้อง
+- ไม่มี schema migration — ใช้ตาราง/คอลัมน์เดิมทั้งหมด (`teams`, `devices`,
+  `telemetry_athlete_readings` ฯลฯ) เปลี่ยนแค่ logic การ normalize และ scheme ของ
+  `team_cd`
+- SailFish normalization path ไม่ถูกแตะต้องเลย (คนละไฟล์/ฟังก์ชัน — `app/hawkcast.py`
+  เท่านั้นที่แก้)
+- **พบแต่ไม่แก้ (นอกขอบเขตงานนี้)**: `app/tracker.py` (`TrackerMonitor`) พยายาม poll
+  SailFish `get_snapshot` ให้กับ HawkCast race_cd ด้วย (เช่น `hawkcast:2954`) ทำให้เกิด
+  `ERROR:app.tracker:Tracker status poll failed` วนซ้ำใน log — exception ถูก catch
+  ไว้แล้ว ไม่กระทบข้อมูล/ไม่ทำให้ container restart แต่ยังไม่ได้แก้ให้ tracker
+  รู้จักแยก source เหมือน hawkcast.py — เป็นความเสี่ยงที่ยังเหลืออยู่ (log noise
+  เท่านั้น ไม่ใช่ data loss)
+
 ## 2026-08-14 (ต่อ x2)
 
 ### เปลี่ยน: Hawkcast Bridge เป็น tokenless (Extension→Bridge) + rotate secret (Bridge→Backend)
