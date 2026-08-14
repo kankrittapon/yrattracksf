@@ -59,9 +59,32 @@ def test_live_race_read_is_scoped_not_blanket_auth() -> None:
     assert "role" in live_read_rule
 
 
-def test_race_status_read_uses_same_scoping_as_live() -> None:
+def test_race_status_read_uses_same_authenticated_scoping_as_live() -> None:
+    """/live additionally allows an explicit public-live exception (gated
+    on publicRaces/{raceId}, see test_live_read_has_explicit_public_race_exception
+    below) that /raceStatus intentionally does not have - but the
+    authenticated (role/racePermissions) branch must stay identical."""
     rules = _load_rules()
-    assert rules["raceStatus"]["$raceId"][".read"] == rules["live"]["$raceId"][".read"]
+    race_status_read = rules["raceStatus"]["$raceId"][".read"]
+    live_read = rules["live"]["$raceId"][".read"]
+    assert race_status_read in live_read
+
+
+def test_live_read_has_explicit_public_race_exception_not_blanket() -> None:
+    """PHASE (public runtime): the public-live carve-out must be scoped to
+    a specific /publicRaces/{raceId} flag, never a blanket allow."""
+    rules = _load_rules()
+    live_read = rules["live"]["$raceId"][".read"]
+    assert "publicRaces" in live_read
+    # exactly one top-level OR splitting "(authenticated branch) || (public-live branch)"
+    assert live_read.rsplit(") || ", 1)[1] == "root.child('publicRaces').child($raceId).val() === true"
+
+
+def test_public_races_node_has_no_client_read_or_write() -> None:
+    rules = _load_rules()
+    node = rules["publicRaces"]["$raceId"]
+    assert node[".read"] is False
+    assert node[".write"] is False
 
 
 def test_users_node_only_readable_by_self() -> None:

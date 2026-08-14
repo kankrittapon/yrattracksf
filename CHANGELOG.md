@@ -2,6 +2,31 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-08-14
+
+### แก้ไข: หน้าสาธารณะ (/public) ยังพึ่ง Supabase อยู่ (production blocker)
+
+- Root cause: หน้า `/public` เรียก Supabase RPC `get_public_race_catalog`
+  (และอีก 4 RPC: `get_public_race`, `get_public_race_wind`,
+  `get_public_wind_history`, `get_public_athlete_history`) ตรงจาก browser —
+  Supabase dependency จุดสุดท้ายที่เหลือในระบบ พังสนิทหลัง Supabase project
+  ถูกปิด (`net::ERR_NAME_NOT_RESOLVED`)
+- เพิ่ม backend endpoint ใหม่ `GET /public/catalog`, `GET /public/race` (Local
+  PostgreSQL) แทน RPC เดิมทั้งหมด รักษา visibility semantics เดิมทุกจุด
+  (`matches.is_public`, `race_classes.public_live_enabled`/
+  `public_history_enabled`, เงื่อนไข "รอรอบถัดไป" เมื่อยังไม่มีรอบใหม่)
+- Live telemetry ระหว่างแข่งขันสดย้ายไปอ่าน Firebase RTDB ตรงจาก browser
+  (เหมือนหน้า Live ที่ login แล้ว) กันด้วย security rule ใหม่ที่อนุญาตอ่านแบบ
+  ไม่ login ได้เฉพาะรอบที่ backend ตั้ง `/publicRaces/{raceId}: true` ไว้จริง —
+  ไม่ใช่ `.read: true` เปิดทุกรอบ ทดสอบ rule จริงผ่าน Firebase Local Emulator
+  ครบ 6 เคส (ดู README "หน้าสาธารณะ — ไม่พึ่ง Supabase")
+- ผลย้อนหลัง/CSV ของรอบที่จบแล้วใช้ `/public/archive/athlete-history` เดิม
+  (Local PostgreSQL, มีอยู่แล้วจาก session ก่อนหน้า)
+- ตัดกราฟลมแบบ time-series ระหว่างแข่งขันสดออกโดยตั้งใจ (RTDB ไม่ใช่
+  time-series store) แสดงค่าปัจจุบันแบบ real-time แทน — ผลย้อนหลังยังแสดงครบ
+  ทุกฟิลด์เหมือนเดิม
+- Supabase client (`createClient`) ไม่ถูกเรียกใช้จากหน้า `/public` อีกต่อไป
+
 ## 2026-08-13
 
 ### แก้ไข: การนำเข้าผลการแข่งขันย้อนหลังล้มเหลว (production blocker)

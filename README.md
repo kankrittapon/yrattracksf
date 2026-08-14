@@ -50,7 +50,10 @@ pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Lo
 - Telemetry ความถี่สูง (ตำแหน่ง GPS, ข้อมูลลม) จาก **ทั้ง SailFish และ Hawkcast** เข้า
   Common Telemetry Pipeline เดียวกัน (`backend/app/telemetry_pipeline.py`) แล้วเขียนลง
   Local PostgreSQL ก่อนเป็นอันดับแรก — ไม่เขียนตรงไป Supabase ต่อ packet อีกต่อไป
-- หน้า `/public` อ่านเฉพาะข้อมูลที่อนุญาตผ่าน Supabase RPC และไม่แสดงพิกัดเรือ
+- หน้า `/public` อ่านเฉพาะข้อมูลที่อนุญาตผ่าน backend `/public/*` (Local PostgreSQL
+  metadata) + Firebase RTDB สำหรับ live telemetry — **ไม่มี Supabase อยู่ใน critical
+  path ของหน้าสาธารณะอีกต่อไป** (ดูหัวข้อ "หน้าสาธารณะ — ไม่พึ่ง Supabase" ด้านล่าง)
+  และไม่แสดงพิกัดเรือ
 
 ## สถาปัตยกรรม Firebase + Local PostgreSQL (CLOSEOUT — Supabase CRITICAL = 0)
 
@@ -220,6 +223,72 @@ Extension และ Userscript ไม่ต้องเปิดค้างไ�
 | URL | การเข้าถึง | หน้าที่ |
 |---|---|---|
 | `/public` | ไม่ต้อง Login | ดูทุกประเภทในรายการที่ Admin เปิด Public โดยไม่มีพิกัดเรือ |
+
+### หน้าสาธารณะ — ไม่พึ่ง Supabase (2026-08-14)
+
+เดิมหน้า `/public` เรียก Supabase RPC (`get_public_race_catalog`,
+`get_public_race`, `get_public_race_wind`, `get_public_wind_history`,
+`get_public_athlete_history`) ตรงจาก browser — พังสนิทหลัง Supabase project
+ถูกปิด (`net::ERR_NAME_NOT_RESOLVED`) เพราะเป็น Supabase dependency จุดสุดท้าย
+ที่เหลือในระบบ ตอนนี้ทั้งหมดย้ายมาเป็นสถาปัตยกรรมนี้:
+
+```
+Public Frontend (/public)
+   │
+   ├─ Catalog + race metadata + roster  → Backend GET /public/catalog, /public/race
+   │                                        (Local PostgreSQL, ไม่ต้อง login)
+   │
+   ├─ Live telemetry (สถานะ 50)          → Firebase RTDB /live/{raceCd} อ่านตรงจาก
+   │                                        browser (เหมือนหน้า Live ที่ login แล้ว)
+   │                                        กันด้วย rule เฉพาะ publicRaces/{raceId}
+   │
+   └─ ผลย้อนหลัง/Replay (สถานะ 99)       → Backend GET /public/archive/athlete-history
+                                             (Local PostgreSQL archive tables, มีอยู่แล้ว
+                                             จาก session ก่อนหน้า ไม่ได้แก้ในรอบนี้)
+
+Supabase: ไม่ใช้เลยในเส้นทางนี้
+```
+
+**Visibility semantics** (ย้ายมาจาก RPC เดิมทุกจุด, ดู
+`backend/app/public.py`):
+- `matches.is_public` ต้องเป็นจริงเสมอ
+- โหมด **live**: `race_classes.public_live_enabled` และรอบสถานะ `10`/`50`
+  (หรือรอบ `99` ล่าสุดของ match+class เดียวกัน ถ้ายังไม่มีรอบ `10`/`50` รอบใหม่ —
+  ใช้แสดง "รอรอบถัดไป")
+- โหมด **history**: `race_classes.public_history_enabled` และรอบสถานะ `99`
+  ที่ `history_imported_at` หรือ `archived_at` ถูกตั้งค่าแล้ว
+- `/public/race?race_cd=` ปฏิเสธ (404) ทุกรอบที่ไม่ผ่านเงื่อนไขข้างต้น —
+  ไม่มีทาง fallback ไป endpoint อื่นที่หลุด visibility check นี้
+
+**Firebase RTDB public-live rule** (`firebase/database.rules.json`):
+เพิ่ม node `/publicRaces/{raceId}` (boolean, เขียนได้เฉพาะ Admin SDK) และแก้
+`/live/{raceId}`'s `.read` เป็น:
+```
+(auth != null && (role === 'admin' || racePermissions[uid][raceId] === true))
+  || publicRaces[raceId] === true
+```
+คือ**อ่านแบบไม่ login ได้เฉพาะรอบที่ backend ตั้งค่า `publicRaces/{raceId}: true`
+ไว้จริง** ไม่ใช่ `.read: true` แบบเปิดทุกรอบ — Coach/Admin ที่ login แล้วยังเข้าถึง
+รอบที่ตนมีสิทธิ์ได้เหมือนเดิมทุกประการ ฝั่งเขียนยังเป็น `.write: false` ทุก node
+เหมือนเดิม (Admin SDK เท่านั้น)
+
+`backend/app/public.py`'s `PublicVisibilitySync` เป็น background task (poll ทุก
+15 วินาที) คอยเทียบรายการรอบที่ผ่าน visibility check ("live" mode) กับ
+`/publicRaces` ใน RTDB แล้ว sync ให้ตรงกันเสมอ — เพราะ RTDB security rules
+มองเห็นได้แค่ข้อมูลใน RTDB เอง query Local PostgreSQL ตรงๆ จาก rule ไม่ได้
+
+**ทดสอบ rule จริง**: `backend/tools/firebase_rules_public_live_test.py` รันกับ
+Firebase Local Emulator Suite จริง (ไม่ใช่ Admin SDK ที่ bypass rule เสมอ) ยืนยัน
+ครบ 6 เคส: anonymous อ่านรอบ public ได้, อ่านรอบ private ไม่ได้, coach ที่มีสิทธิ์
+อ่านรอบ private ของตัวเองได้, เขียนได้ 0 กรณี (ทั้ง anonymous และ coach)
+
+**ข้อจำกัดที่ตั้งใจตัดออก**: กราฟลม/ทิศประวัติแบบ time-series ระหว่างการแข่งขันสด
+(เดิมมาจาก `get_public_wind_history`, poll ทุก 1 วินาที) ถูกตัดออกเพราะ RTDB
+ไม่ใช่ time-series store — แสดงค่าลมปัจจุบันแบบ real-time แทน (เหมือนหน้า Live ที่
+login แล้ว) ตารางนักกีฬาระหว่างแข่งขันสดก็แสดงแค่ COG/ความเร็วปัจจุบัน ไม่มี
+มุมเทียบลม/VMC (ค่าพวกนี้คำนวณจาก wind-relative ที่ RTDB ไม่ได้ publish ไว้ —
+เหมือนพฤติกรรมหน้า Live ที่ login แล้วทุกประการ) ค่าพวกนี้ยังแสดงครบเหมือนเดิมสำหรับ
+โหมดย้อนหลัง (history) ซึ่งอ่านจาก Local PostgreSQL archive ที่มีค่าคำนวณไว้แล้ว
 
 หน้า Live ทั้งแบบสมาชิกและสาธารณะมีสองตาราง:
 

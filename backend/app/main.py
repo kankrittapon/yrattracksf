@@ -22,6 +22,7 @@ from .firebase_init import init_firebase, shutdown_firebase
 from .firebase_live import FirebaseLivePublisher
 from .history import HistoryImportManager
 from .local_metadata import LocalRepository
+from .public import PublicVisibilitySync, get_public_catalog, get_public_race
 from .repository import Repository
 from .sailfish import SailfishClient
 from .telemetry_pipeline import TelemetryPipeline
@@ -286,6 +287,13 @@ async def lifespan(app: FastAPI):
     app.state.archive = ArchiveManager(settings, legacy_repository)
     await app.state.archive.start()
 
+    # Keeps Firebase RTDB's /publicRaces/{raceId} flags in sync with Local
+    # PostgreSQL visibility state, so the public-live RTDB security rule
+    # can gate anonymous reads without a blanket ".read": true (see
+    # app/public.py docstring and firebase/database.rules.json).
+    app.state.public_visibility_sync = PublicVisibilitySync(local_repository, app.state.firebase)
+    await app.state.public_visibility_sync.start()
+
     async def _on_race_finished(race_cd: str, race: dict[str, Any]) -> None:
         await app.state.history.schedule_after_finish(race_cd, race)
 
@@ -312,6 +320,7 @@ async def lifespan(app: FastAPI):
         app.state.bootstrap_retry_task.cancel()
         await asyncio.gather(app.state.bootstrap_retry_task, return_exceptions=True)
     await app.state.collectors.shutdown()
+    await app.state.public_visibility_sync.shutdown()
     await app.state.archive.shutdown()
     await app.state.tracker_monitor.shutdown()
     await app.state.history.shutdown()
@@ -513,6 +522,26 @@ async def archive_athlete_history(
     async with pool.acquire() as connection:
         rows = await connection.fetch(ARCHIVE_ATHLETE_QUERY, race_cd, team_cd)
     return [dict(row) for row in rows]
+
+
+@app.get("/public/catalog", dependencies=[Depends(public_rate_limit)])
+async def public_catalog() -> dict[str, Any]:
+    """Local-PostgreSQL-backed replacement for the legacy Supabase RPC
+    get_public_race_catalog - see app/public.py for the ported visibility
+    semantics."""
+    items = await get_public_catalog(app.state.local_repository)
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/public/race", dependencies=[Depends(public_rate_limit)])
+async def public_race(race_cd: str) -> dict[str, Any]:
+    """Local-PostgreSQL-backed replacement for the legacy Supabase RPC
+    get_public_race's metadata fields - live telemetry is intentionally
+    not embedded here, see app/public.py module docstring."""
+    result = await get_public_race(app.state.local_repository, race_cd)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Race not available")
+    return result
 
 
 @app.get("/public/archive/athlete-history", dependencies=[Depends(public_rate_limit)])

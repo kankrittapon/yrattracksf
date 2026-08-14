@@ -1,11 +1,22 @@
 "use client";
 
 import {useCallback, useEffect, useMemo, useState} from "react";
+import {onValue, ref} from "firebase/database";
 import {Activity, Anchor, Clock3, Compass, Gauge, Play, Radio, RotateCcw, Satellite, Square, Wind} from "lucide-react";
-import {createClient} from "@/lib/supabase/client";
+import {getFirebaseDatabase} from "@/lib/firebase";
 import {bangkokTime, directionName, freshness, mapErrorMessage, number} from "@/lib/format";
 import {useVisibleInterval} from "@/lib/use-visible-interval";
-import {useDebouncedCallback} from "@/lib/use-debounced-callback";
+import type {FirebaseLiveAthlete, FirebaseLiveWind} from "@/types/dashboard";
+
+// Public catalog/race metadata come from the backend (Local PostgreSQL) -
+// the legacy Supabase RPCs (get_public_race_catalog/get_public_race/
+// get_public_race_wind/get_public_wind_history) are gone; Supabase is no
+// longer reachable in production and this page must work regardless.
+// Live telemetry is read directly from Firebase RTDB (/live/{raceCd}),
+// gated by the publicRaces/{raceId} rule (see firebase/database.rules.json
+// and app/public.py) instead of a blanket anonymous-read rule. Finished
+// races still use the already-Local-PostgreSQL-backed
+// /public/archive/athlete-history endpoint.
 
 interface CatalogRace {
   match_cd: string;
@@ -39,7 +50,7 @@ interface PublicAthlete {
   updated_at?: string | null;
 }
 
-interface PublicRaceData {
+interface PublicRaceMeta {
   race: {
     race_cd: string;
     match_name: string;
@@ -51,33 +62,29 @@ interface PublicRaceData {
     end_at: string | null;
     archived_at: string | null;
   };
-  tracker_status: {
-    track_open: boolean;
-  } | null;
-  wind: {
-    captured_at_ms: number;
-    speed_knots: number | null;
-    direction_degree: number | null;
-    updated_at: string;
-  } | null;
-  athletes: PublicAthlete[];
+  tracker_status: {track_open: boolean} | null;
+  athletes: Array<{team_cd: string; team_name: string | null; sail_no: string | null; nationality: string | null}>;
 }
 
-interface PublicWindRow {
-  captured_at_ms: number;
+interface CurrentWind {
   speed_knots: number | null;
   direction_degree: number | null;
-  updated_at: string;
+  captured_at_ms: number | null;
+  updated_at: string | null;
 }
 
-type WindWindow = "realtime" | "3" | "5" | "10";
-const windWindowOptions: Array<[WindWindow, string]> = [
-  ["realtime", "เวลาจริง"], ["3", "3 นาที"], ["5", "5 นาที"], ["10", "10 นาที"],
-];
-const windWindowMs = (value: WindWindow) => value === "realtime" ? 30_000 : Number(value) * 60_000;
-const wrapTo180 = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
-const buoyMinusCog = (relativeSigned: number | null) =>
-  relativeSigned == null ? null : wrapTo180(-relativeSigned);
+function apiBase(): string | null {
+  const api = process.env.NEXT_PUBLIC_CONTROL_API_URL;
+  return api ? api.replace(/\/$/, "") : null;
+}
+
+async function publicGet<T>(path: string): Promise<T> {
+  const api = apiBase();
+  if (!api) throw new Error("ยังไม่ได้ตั้งค่าที่อยู่ระบบควบคุม");
+  const response = await fetch(`${api}${path}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
 
 export default function PublicTelemetryPage() {
   const [catalog, setCatalog] = useState<CatalogRace[]>([]);
@@ -85,13 +92,13 @@ export default function PublicTelemetryPage() {
   const [matchCd, setMatchCd] = useState("");
   const [levelCd, setLevelCd] = useState("");
   const [raceCd, setRaceCd] = useState("");
-  const [data, setData] = useState<PublicRaceData | null>(null);
+  const [meta, setMeta] = useState<PublicRaceMeta | null>(null);
   const [teamCd, setTeamCd] = useState("");
   const [history, setHistory] = useState<PublicAthlete[]>([]);
-  const [windWindow, setWindWindow] = useState<WindWindow>("realtime");
-  const [windRows, setWindRows] = useState<PublicWindRow[]>([]);
   const [message, setMessage] = useState("กำลังโหลดรายการที่อนุญาตให้บุคคลทั่วไปดู…");
   const [lastReceivedAt, setLastReceivedAt] = useState<number | null>(null);
+  const [liveAthletes, setLiveAthletes] = useState<Record<string, FirebaseLiveAthlete>>({});
+  const [liveWind, setLiveWind] = useState<CurrentWind | null>(null);
 
   const modeRaces = useMemo(() => catalog.filter((item) => item.public_mode === mode), [catalog, mode]);
   const matches = useMemo(
@@ -108,14 +115,15 @@ export default function PublicTelemetryPage() {
     .sort((a, b) => ({50: 0, 10: 1, 99: 2}[a.sailfish_status] ?? 3) - ({50: 0, 10: 1, 99: 2}[b.sailfish_status] ?? 3)),
   [levelCd, matchCd, modeRaces]);
 
+  // Catalog: fetched once on mount, no polling/retry loop - a failure
+  // leaves an explanatory message and an empty page, never a request storm.
   useEffect(() => {
-    const supabase = createClient();
-    void supabase.rpc("get_public_race_catalog").then(({data: rows, error}) => {
-      if (error) return setMessage(`ยังเปิดหน้าสาธารณะไม่ได้: ${mapErrorMessage(error)}`);
-      const next = (rows || []) as CatalogRace[];
-      setCatalog(next);
-      setMessage(next.length ? "" : "ยังไม่มีประเภทเรือที่ผู้ดูแลอนุญาตให้บุคคลทั่วไปดู");
-    });
+    publicGet<{items: CatalogRace[]}>("/public/catalog")
+      .then(({items}) => {
+        setCatalog(items);
+        setMessage(items.length ? "" : "ยังไม่มีประเภทเรือที่ผู้ดูแลอนุญาตให้บุคคลทั่วไปดู");
+      })
+      .catch((error) => setMessage(`ยังเปิดหน้าสาธารณะไม่ได้: ${mapErrorMessage(error)}`));
   }, []);
 
   useEffect(() => {
@@ -131,109 +139,118 @@ export default function PublicTelemetryPage() {
     if (validRace !== raceCd) setRaceCd(validRace);
   }, [raceCd, races]);
 
-  const [publicChannelHealthy, setPublicChannelHealthy] = useState(false);
-
-  const loadRace = useCallback(async () => {
-    if (!raceCd) return setData(null);
-    const supabase = createClient();
-    const [{data: result, error}, {data: raceWind}] = await Promise.all([
-      supabase.rpc("get_public_race", {p_race_cd: raceCd}),
-      supabase.rpc("get_public_race_wind", {p_race_cd: raceCd}),
-    ]);
-    if (error) return setMessage(mapErrorMessage(error));
-    const next = (result || null) as PublicRaceData | null;
-    if (next && raceWind?.[0]) next.wind = raceWind[0] as PublicRaceData["wind"];
-    setData(next);
-    if (next) setLastReceivedAt(Date.now());
-    setMessage(result ? "" : "รอบนี้ไม่ได้รับอนุญาตให้แสดง");
+  const loadMeta = useCallback(async () => {
+    if (!raceCd) { setMeta(null); return; }
+    try {
+      const next = await publicGet<PublicRaceMeta>(`/public/race?race_cd=${raceCd}`);
+      setMeta(next);
+      setLastReceivedAt(Date.now());
+      setMessage("");
+    } catch (error) {
+      setMeta(null);
+      setMessage(mapErrorMessage(error));
+    }
   }, [raceCd]);
 
-  useEffect(() => { void loadRace(); }, [loadRace]);
-  // Realtime เป็นตัวหลัก — poll ที่นี่เป็นแค่ fallback: ถี่ (1s) ตอน Realtime ยังไม่ต่อติด
-  // และห่างลง (5s) ตอน Realtime ทำงานอยู่แล้ว เผื่อ broadcast หลุดหายไปบ้าง
-  useVisibleInterval(() => {
-    if (mode === "live" && raceCd) void loadRace();
-  }, publicChannelHealthy ? 5000 : 1000);
+  useEffect(() => { void loadMeta(); }, [loadMeta]);
+  // Metadata (roster/status/tracker) has no push mechanism - fixed 5s poll.
+  // Live telemetry itself (positions/wind) updates instantly via the RTDB
+  // subscription below, independent of this interval.
+  useVisibleInterval(() => { void loadMeta(); }, 5000);
 
-  const loadWind = useCallback(async () => {
-    if (mode !== "live" || !raceCd) return setWindRows([]);
-    const supabase = createClient();
-    const {data: rows, error} = await supabase.rpc("get_public_wind_history", {
-      p_race_cd: raceCd,
-      p_minutes: windWindow === "realtime" ? 1 : Number(windWindow),
-    });
-    if (error) {
-      const fallback = data?.wind ? [data.wind] : [];
-      return setWindRows(fallback);
+  // Live telemetry: Firebase RTDB, narrowly scoped to /live/{raceCd},
+  // gated server-side by publicRaces/{raceCd} (see firebase/database.rules.json)
+  // - never a blanket anonymous-read rule. Mirrors the authenticated
+  // dashboard's read pattern (race-dashboard.tsx). Only subscribed while
+  // this race is genuinely public+live per the catalog, so an anonymous
+  // visitor never attempts (and never gets denied noise for) a private race.
+  useEffect(() => {
+    if (mode !== "live" || !raceCd || meta?.race.status !== "50") {
+      setLiveAthletes({});
+      setLiveWind(null);
+      return;
     }
-    const cutoff = Date.now() - windWindowMs(windWindow);
-    setWindRows(((rows || []) as PublicWindRow[]).filter((row) => row.captured_at_ms >= cutoff));
-  }, [data?.wind, mode, raceCd, windWindow]);
+    const db = getFirebaseDatabase();
+    const athletesRef = ref(db, `live/${raceCd}/athletes`);
+    const windRef = ref(db, `live/${raceCd}/wind`);
+    const unsubscribeAthletes = onValue(athletesRef, (snapshot) => {
+      setLiveAthletes((snapshot.val() || {}) as Record<string, FirebaseLiveAthlete>);
+      setLastReceivedAt(Date.now());
+    }, () => setLiveAthletes({}));
+    const unsubscribeWind = onValue(windRef, (snapshot) => {
+      const value = (snapshot.val() || {}) as Record<string, FirebaseLiveWind>;
+      const [, node] = Object.entries(value)[0] || [];
+      setLiveWind(node ? {
+        speed_knots: node.speed, direction_degree: node.heading,
+        captured_at_ms: node.capturedAtMs, updated_at: new Date(node.updatedAt).toISOString(),
+      } : null);
+    }, () => setLiveWind(null));
+    return () => { unsubscribeAthletes(); unsubscribeWind(); };
+  }, [mode, raceCd, meta?.race.status]);
 
-  useEffect(() => { void loadWind(); }, [loadWind]);
-  useVisibleInterval(() => {
-    if (mode === "live" && raceCd) void loadWind();
-  }, publicChannelHealthy ? 5000 : 1000);
+  const athletes: PublicAthlete[] = useMemo(() => {
+    if (!meta) return [];
+    if (mode === "live" && meta.race.status === "50") {
+      return meta.athletes.map((roster) => {
+        const node = liveAthletes[roster.team_cd];
+        return {
+          ...roster,
+          captured_at_ms: node?.capturedAtMs ?? null,
+          sog_knots: node?.speed ?? null,
+          cog_degree: node?.heading ?? null,
+          relative_signed_degree: null,
+          relative_angle_degree: null,
+          upwind_vmg_knots: null,
+          vmc_knots: null,
+        };
+      });
+    }
+    return meta.athletes.map((roster) => ({
+      ...roster, captured_at_ms: null, sog_knots: null, cog_degree: null,
+      relative_signed_degree: null, relative_angle_degree: null, upwind_vmg_knots: null,
+    }));
+  }, [meta, mode, liveAthletes]);
 
   useEffect(() => {
-    const firstTeam = data?.athletes[0]?.team_cd || "";
-    if (!data?.athletes.some((item) => item.team_cd === teamCd)) setTeamCd(firstTeam);
-  }, [data, teamCd]);
-  const loadAthleteSeries = useCallback(async () => {
-    if (!raceCd || !teamCd || (mode === "live" && data?.race.status !== "50")) {
+    const firstTeam = athletes[0]?.team_cd || "";
+    if (!athletes.some((item) => item.team_cd === teamCd)) setTeamCd(firstTeam);
+  }, [athletes, teamCd]);
+
+  // Finished-race replay/CSV data: Local PostgreSQL archive tables via the
+  // existing /public/archive/athlete-history endpoint (unchanged). Live
+  // races don't have a comparable time-series in the new architecture -
+  // RTDB isn't queryable history, so the live athlete detail panel shows
+  // current telemetry only (see `athletes` above), not a scrubbable chart.
+  const loadArchiveHistory = useCallback(async () => {
+    if (mode !== "history" || !raceCd || !teamCd) { setHistory([]); return; }
+    try {
+      const rows = await publicGet<PublicAthlete[]>(
+        `/public/archive/athlete-history?race_cd=${raceCd}&team_cd=${teamCd}&sample_seconds=5`
+      );
+      setHistory(rows);
+    } catch (error) {
       setHistory([]);
-      return;
+      setMessage(mapErrorMessage(error));
     }
-    if (data?.race.archived_at) {
-      const api = process.env.NEXT_PUBLIC_CONTROL_API_URL;
-      if (!api) return setMessage("ยังไม่ได้ตั้งค่าที่อยู่ระบบควบคุม");
-      try {
-        const response = await fetch(
-          `${api.replace(/\/$/, "")}/public/archive/athlete-history?race_cd=${raceCd}&team_cd=${teamCd}&sample_seconds=5`
-        );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        setHistory((await response.json()) as PublicAthlete[]);
-      } catch (error) {
-        setMessage(mapErrorMessage(error));
-      }
-      return;
-    }
-    const supabase = createClient();
-    const {data: rows, error} = await supabase.rpc("get_public_athlete_history", {
-      p_race_cd: raceCd,
-      p_team_cd: teamCd,
-      p_from_ms: null,
-      p_to_ms: null,
-      p_sample_seconds: 5,
-    });
-    if (error) return setMessage(mapErrorMessage(error));
-    setHistory((rows || []) as PublicAthlete[]);
-  }, [data?.race.archived_at, data?.race.status, mode, raceCd, teamCd]);
+  }, [mode, raceCd, teamCd]);
 
-  useEffect(() => { void loadAthleteSeries(); }, [loadAthleteSeries]);
-  useVisibleInterval(() => {
-    if (mode === "live" && data?.race.status === "50" && teamCd) void loadAthleteSeries();
-  }, publicChannelHealthy ? 5000 : 1000);
+  useEffect(() => { void loadArchiveHistory(); }, [loadArchiveHistory]);
 
-  // Realtime: collector เขียนแถวใหม่ลง DB → trigger ฝั่ง DB ส่ง broadcast แบบไม่มีพิกัด/ความเร็วดิบ
-  // มาที่ topic ของรอบนี้ (เฉพาะรอบที่เปิดสาธารณะอยู่) → หน้านี้แค่รู้ว่า "มีของใหม่" แล้วเรียก RPC
-  // ที่ mask ข้อมูลไว้แล้วซ้ำ ทำให้เห็นข้อมูลใหม่เกือบทันทีแทนที่จะรอรอบ poll ถัดไป
-  const debouncedAthleteRefresh = useDebouncedCallback(() => { void loadRace(); void loadAthleteSeries(); }, 300);
-  const debouncedWindRefresh = useDebouncedCallback(() => { void loadRace(); void loadWind(); }, 300);
-  useEffect(() => {
-    if (mode !== "live" || !raceCd) { setPublicChannelHealthy(false); return; }
-    setPublicChannelHealthy(false);
-    const supabase = createClient();
-    const channel = supabase.channel(`public:race:${raceCd}`)
-      .on("broadcast", {event: "athlete_update"}, () => debouncedAthleteRefresh())
-      .on("broadcast", {event: "wind_update"}, () => debouncedWindRefresh())
-      .subscribe((status) => setPublicChannelHealthy(status === "SUBSCRIBED"));
-    return () => { void supabase.removeChannel(channel); setPublicChannelHealthy(false); };
-  }, [mode, raceCd, debouncedAthleteRefresh, debouncedWindRefresh]);
+  const finishedWind: CurrentWind | null = useMemo(() => {
+    const last = history.at(-1);
+    if (!last || last.wind_speed_knots == null) return null;
+    return {
+      speed_knots: last.wind_speed_knots ?? null,
+      direction_degree: last.wind_direction_degree ?? null,
+      captured_at_ms: last.captured_at_ms,
+      updated_at: last.captured_at_ms ? new Date(last.captured_at_ms).toISOString() : null,
+    };
+  }, [history]);
 
-  const selected = data?.athletes.find((item) => item.team_cd === teamCd) || data?.athletes[0];
-  const hasLiveTelemetry = Boolean(data?.wind)
-    || Boolean(data?.athletes.some((item) => item.sog_knots != null || item.cog_degree != null));
+  const currentWind = mode === "live" ? liveWind : finishedWind;
+  const selected = athletes.find((item) => item.team_cd === teamCd) || athletes[0];
+  const hasLiveTelemetry = Boolean(liveWind)
+    || athletes.some((item) => item.sog_knots != null || item.cog_degree != null);
 
   return (
     <main className="public-shell">
@@ -257,63 +274,48 @@ export default function PublicTelemetryPage() {
       </section>
 
       {message && <div className="public-message"><Anchor/><b>{message}</b></div>}
-      {data && <>
+      {meta && <>
         <section className="public-race-title">
-          <div><small>{data.race.match_name}</small><h2>{data.race.class_name} · {data.race.rounds}</h2><span>{data.race.race_name}</span></div>
+          <div><small>{meta.race.match_name}</small><h2>{meta.race.class_name} · {meta.race.rounds}</h2><span>{meta.race.race_name}</span></div>
           <div className="public-received-at"><small><Clock3 size={12}/> ได้รับข้อมูลล่าสุดเมื่อ</small><b>{bangkokTime(lastReceivedAt)}</b></div>
-          <div><b>{data.athletes.length}</b><small>นักกีฬา</small></div>
+          <div><b>{athletes.length}</b><small>นักกีฬา</small></div>
         </section>
-        {mode === "live" && data.race.status !== "99" && <section className={`public-track-card ${data.tracker_status?.track_open ? "open" : ""}`}>
+        {mode === "live" && meta.race.status !== "99" && <section className={`public-track-card ${meta.tracker_status?.track_open ? "open" : ""}`}>
           <div className="public-track-summary">
             <span><Satellite/></span>
-            <div><small>สถานะระบบติดตาม</small><h3>{data.tracker_status?.track_open ? "ระบบติดตามเปิดแล้ว" : "กำลังเตรียมระบบติดตาม"}</h3></div>
+            <div><small>สถานะระบบติดตาม</small><h3>{meta.tracker_status?.track_open ? "ระบบติดตามเปิดแล้ว" : "กำลังเตรียมระบบติดตาม"}</h3></div>
           </div>
         </section>}
-        {mode === "live" && data.race.status === "50" && !hasLiveTelemetry && <div className="public-telemetry-notice">
+        {mode === "live" && meta.race.status === "50" && !hasLiveTelemetry && <div className="public-telemetry-notice">
           <Activity/>
           <div>
             <b>ยังไม่มีข้อมูลตำแหน่ง ความเร็ว หรือลมส่งเข้ามา</b>
             <span>สถานะ “ระบบติดตามเปิดแล้ว” ด้านบนเป็นสถานะอุปกรณ์ GPS เท่านั้น คนละระบบกับข้อมูลลมและความเร็วนักกีฬาที่แสดงด้านล่าง — หน้านี้จะอัปเดตให้อัตโนมัติทันทีที่มีข้อมูลส่งเข้ามา</span>
           </div>
         </div>}
-        {(mode === "history" || data.race.status === "50") && <section className="public-metrics">
-          <Metric icon={<Wind/>} label="ความเร็วลม" value={`${number(data.wind?.speed_knots)} นอต`} sub={bangkokTime(data.wind?.captured_at_ms)}/>
-          <Metric icon={<Compass/>} label="ทิศที่ลมพัดมา" value={`${number(data.wind?.direction_degree, 0)}°`} sub={directionName(data.wind?.direction_degree)}/>
-          <Metric icon={<Activity/>} label="สถานะข้อมูล" value={freshness(data.wind?.updated_at).label} sub={mode === "live" ? "อัปเดตแบบเรียลไทม์" : "ข้อมูลสุดท้ายของรอบ"}/>
+        {(mode === "history" || meta.race.status === "50") && <section className="public-metrics">
+          <Metric icon={<Wind/>} label="ความเร็วลม" value={`${number(currentWind?.speed_knots)} นอต`} sub={bangkokTime(currentWind?.captured_at_ms)}/>
+          <Metric icon={<Compass/>} label="ทิศที่ลมพัดมา" value={`${number(currentWind?.direction_degree, 0)}°`} sub={directionName(currentWind?.direction_degree)}/>
+          <Metric icon={<Activity/>} label="สถานะข้อมูล" value={freshness(currentWind?.updated_at ?? null).label} sub={mode === "live" ? "อัปเดตแบบเรียลไทม์" : "ข้อมูลสุดท้ายของรอบ"}/>
         </section>}
 
-        {mode === "live" && data.race.status !== "50" ? <section className="public-waiting-card">
-          <Anchor/><h3>{data.race.status === "10" ? "รอเริ่มการแข่งขัน" : "รอรอบถัดไป"}</h3>
-          <p>{data.race.status === "10" ? `${data.race.class_name} · ${data.race.rounds || "รอบที่กำลังเตรียม"}` : "การแข่งขันรอบนี้จบแล้ว ข้อมูลสดถูกปิดจนกว่าจะมีรอบใหม่"}</p>
+        {mode === "live" && meta.race.status !== "50" ? <section className="public-waiting-card">
+          <Anchor/><h3>{meta.race.status === "10" ? "รอเริ่มการแข่งขัน" : "รอรอบถัดไป"}</h3>
+          <p>{meta.race.status === "10" ? `${meta.race.class_name} · ${meta.race.rounds || "รอบที่กำลังเตรียม"}` : "การแข่งขันรอบนี้จบแล้ว ข้อมูลสดถูกปิดจนกว่าจะมีรอบใหม่"}</p>
         </section> : mode === "live" ? <>
-          <section className="public-wind-card">
-            <div className="public-card-title"><h3>ตารางลมและทิศ</h3><div className="time-filter">
-              {windWindowOptions.map(([value, label]) => <button className={windWindow === value ? "active" : ""} key={value} onClick={() => setWindWindow(value)}>{label}</button>)}
-            </div></div>
-            <div className="public-wind-table">
-              <div className="public-wind-head"><span>เวลา</span><span>ความเร็วลม</span><span>ทิศลม</span><span>ชื่อทิศ</span></div>
-              {windRows.map((row) => <div className="public-wind-row" key={row.captured_at_ms}>
-                <span>{bangkokTime(row.captured_at_ms)}</span><span>{number(row.speed_knots)} <small>นอต</small></span>
-                <span>{number(row.direction_degree, 0)}°</span><span>{directionName(row.direction_degree)}</span>
-              </div>)}
-              {!windRows.length && <div className="public-chart-empty">รอข้อมูลลมจากทุ่นหลัก</div>}
-            </div>
-          </section>
           <section className="public-table-card">
             <h3>ทิศของนักกีฬาแต่ละคน</h3>
-            <div className="public-table-head"><span>เลขใบเรือ</span><span>ชื่อ</span><span>COG</span><span>COG เทียบทิศลมจริง</span><span>VMC</span></div>
-            {data.athletes.map((item) => {
-              const relative = buoyMinusCog(item.relative_signed_degree);
-              return <div className="public-table-row" key={item.team_cd}>
+            <div className="public-table-head"><span>เลขใบเรือ</span><span>ชื่อ</span><span>COG</span><span>ความเร็ว</span></div>
+            {athletes.map((item) =>
+              <div className="public-table-row" key={item.team_cd}>
                 <span><b>{item.sail_no || "—"}</b></span><span>{item.team_name || item.team_cd}</span>
                 <span>{item.cog_degree == null ? "—" : `${number(item.cog_degree, 0)}°`}</span>
-                <span className={relative == null ? "" : relative >= 0 ? "positive" : "negative"}>{relative == null ? "—" : `${relative > 0 ? "+" : ""}${number(relative, 0)}°`}</span>
-                <span>{item.vmc_knots == null ? "—" : `${number(item.vmc_knots)} นอต`}</span>
-              </div>;
-            })}
+                <span>{item.sog_knots == null ? "—" : `${number(item.sog_knots)} นอต`}</span>
+              </div>,
+            )}
           </section>
-          <AthleteDetail athletes={data.athletes} teamCd={teamCd} onSelect={setTeamCd} selected={selected} rows={history} live/>
-        </> : <AthleteDetail athletes={data.athletes} teamCd={teamCd} onSelect={setTeamCd} selected={selected} rows={history}/>}
+          <LiveAthleteDetail athletes={athletes} teamCd={teamCd} onSelect={setTeamCd} selected={selected}/>
+        </> : <AthleteDetail athletes={athletes} teamCd={teamCd} onSelect={setTeamCd} selected={selected} rows={history}/>}
       </>}
       <footer className="public-footer">COG เทียบทิศลมจริง แสดงค่าหลังปรับให้อยู่ระหว่าง −180° ถึง 180° · COG คือทิศทางการเคลื่อนที่ ไม่ใช่ทิศหัวเรือ</footer>
     </main>
@@ -324,20 +326,44 @@ function Metric({icon, label, value, sub}: {icon: React.ReactNode; label: string
   return <div className="public-metric"><span>{icon}{label}</span><b>{value}</b><small>{sub}</small></div>;
 }
 
+function LiveAthleteDetail({
+  athletes,
+  teamCd,
+  onSelect,
+  selected,
+}: {
+  athletes: PublicAthlete[];
+  teamCd: string;
+  onSelect: (teamCd: string) => void;
+  selected?: PublicAthlete;
+}) {
+  return <section className="public-history-grid">
+    <aside className="public-roster"><h3>เลือกนักกีฬา</h3>{athletes.map((item) =>
+      <button className={teamCd === item.team_cd ? "active" : ""} key={item.team_cd} onClick={() => onSelect(item.team_cd)}>
+        <b>{item.sail_no || "—"}</b><span>{item.team_name || item.team_cd}<small>{item.nationality || "—"}</small></span>
+      </button>)}
+    </aside>
+    <div className="public-history-panel"><h3>{selected?.team_name || "ข้อมูลนักกีฬา"}</h3>
+      <div className="public-metrics compact">
+        <Metric icon={<Compass/>} label="ทิศทางล่าสุด (COG)" value={`${number(selected?.cog_degree, 0)}°`} sub={bangkokTime(selected?.captured_at_ms)}/>
+        <Metric icon={<Gauge/>} label="ความเร็วล่าสุด" value={`${number(selected?.sog_knots)} นอต`} sub="อัปเดตแบบเรียลไทม์"/>
+      </div>
+    </div>
+  </section>;
+}
+
 function AthleteDetail({
   athletes,
   teamCd,
   onSelect,
   selected,
   rows,
-  live = false,
 }: {
   athletes: PublicAthlete[];
   teamCd: string;
   onSelect: (teamCd: string) => void;
   selected?: PublicAthlete;
   rows: PublicAthlete[];
-  live?: boolean;
 }) {
   const [cursor, setCursor] = useState(Math.max(0, rows.length - 1));
   const [playing, setPlaying] = useState(false);
@@ -347,14 +373,17 @@ function AthleteDetail({
     setPlaying(false);
   }, [rows]);
   useEffect(() => {
-    if (live || !playing || rows.length < 2) return;
+    if (!playing || rows.length < 2) return;
     const timer = window.setInterval(() => {
       setCursor((value) => value >= rows.length - 1 ? 0 : value + 1);
     }, 1000 / speed);
     return () => window.clearInterval(timer);
-  }, [live, playing, rows.length, speed]);
-  const current = live ? rows.at(-1) : rows[cursor];
-  const canScrub = !live && rows.length > 1;
+  }, [playing, rows.length, speed]);
+  const current = rows[cursor];
+  const canScrub = rows.length > 1;
+  const wrapTo180 = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
+  const buoyMinusCog = (relativeSigned: number | null) => relativeSigned == null ? null : wrapTo180(-relativeSigned);
+  const relative = buoyMinusCog(current?.relative_signed_degree ?? null);
   return <section className="public-history-grid">
     <aside className="public-roster"><h3>เลือกนักกีฬา</h3>{athletes.map((item) =>
       <button className={teamCd === item.team_cd ? "active" : ""} key={item.team_cd} onClick={() => onSelect(item.team_cd)}>
@@ -363,11 +392,11 @@ function AthleteDetail({
     </aside>
     <div className="public-history-panel"><h3>{selected?.team_name || "ข้อมูลนักกีฬา"}</h3>
       <div className="public-metrics compact">
-        <Metric icon={<Compass/>} label={live ? "ทิศทางล่าสุด (COG)" : "ทิศทาง (COG)"} value={`${number(current?.cog_degree, 0)}°`} sub={bangkokTime(current?.captured_at_ms)}/>
-        <Metric icon={<Wind/>} label={live ? "ความเร็วลมล่าสุด" : "ความเร็วลม"} value={`${number(current?.wind_speed_knots)} นอต`} sub={directionName(current?.wind_direction_degree)}/>
-        <Metric icon={<Compass/>} label={live ? "ทิศลมล่าสุด" : "ทิศลม"} value={`${number(current?.wind_direction_degree, 0)}°`} sub="ทิศที่ลมพัดมา"/>
-        <Metric icon={<Wind/>} label="มุมเส้นทางเทียบลม" value={current?.relative_angle_degree == null ? "—" : `${number(current.relative_angle_degree, 0)}°`} sub="คำนวณจากทิศทางและลม"/>
-        <Metric icon={<Gauge/>} label={live ? "VMC ล่าสุด" : "VMC"} value={`${number(current?.vmc_knots)} นอต`} sub={`${rows.length} จุดข้อมูล`}/>
+        <Metric icon={<Compass/>} label="ทิศทาง (COG)" value={`${number(current?.cog_degree, 0)}°`} sub={bangkokTime(current?.captured_at_ms)}/>
+        <Metric icon={<Wind/>} label="ความเร็วลม" value={`${number(current?.wind_speed_knots)} นอต`} sub={directionName(current?.wind_direction_degree)}/>
+        <Metric icon={<Compass/>} label="ทิศลม" value={`${number(current?.wind_direction_degree, 0)}°`} sub="ทิศที่ลมพัดมา"/>
+        <Metric icon={<Wind/>} label="COG เทียบทิศลมจริง" value={relative == null ? "—" : `${relative > 0 ? "+" : ""}${number(relative, 0)}°`} sub="คำนวณจากทิศทางและลม"/>
+        <Metric icon={<Gauge/>} label="VMC" value={`${number(current?.vmc_knots)} นอต`} sub={`${rows.length} จุดข้อมูล`}/>
       </div>
       {canScrub && <div className="replay-controls">
         <button aria-label="กลับไปจุดเริ่มต้น" onClick={() => {setPlaying(false); setCursor(0);}}><RotateCcw/></button>
@@ -385,13 +414,13 @@ function AthleteDetail({
           <option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
         </select>
       </div>}
-      <HistoryChart rows={rows} live={live} cursor={live ? undefined : cursor}/>
+      <HistoryChart rows={rows} cursor={cursor}/>
     </div>
   </section>;
 }
 
-function HistoryChart({rows, live = false, cursor}: {rows: PublicAthlete[]; live?: boolean; cursor?: number}) {
-  if (!rows.length) return <div className="public-chart-empty">{live ? "กำลังรอข้อมูลสดของนักกีฬา…" : "กำลังโหลดข้อมูลย้อนหลัง…"}</div>;
+function HistoryChart({rows, cursor}: {rows: PublicAthlete[]; cursor?: number}) {
+  if (!rows.length) return <div className="public-chart-empty">กำลังโหลดข้อมูลย้อนหลัง…</div>;
   const values = rows.map((row) => row.sog_knots || 0);
   const max = Math.max(...values, 1);
   const toXY = (value: number, index: number) => ({
@@ -401,7 +430,7 @@ function HistoryChart({rows, live = false, cursor}: {rows: PublicAthlete[]; live
   const points = values.map((value, index) => { const p = toXY(value, index); return `${p.x},${p.y}`; }).join(" ");
   const marker = cursor != null && rows[cursor] ? toXY(values[cursor], cursor) : null;
   return <div className="public-chart">
-    <div><b>ความเร็วตามเวลา</b><span>{live ? "อัปเดตแบบเรียลไทม์ · " : ""}แสดงหนึ่งจุดทุก 5 วินาที</span></div>
+    <div><b>ความเร็วตามเวลา</b><span>แสดงหนึ่งจุดทุก 5 วินาที</span></div>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none">
       <polyline points={points}/>
       {marker && <line className="chart-cursor-line" x1={marker.x} y1="0" x2={marker.x} y2="100"/>}

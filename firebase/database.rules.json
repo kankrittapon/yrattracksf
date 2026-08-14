@@ -3,9 +3,17 @@
     ".read": false,
     ".write": false,
 
+    "publicRaces": {
+      "$raceId": {
+        ".read": false,
+        ".write": false,
+        ".validate": "newData.isBoolean()"
+      }
+    },
+
     "live": {
       "$raceId": {
-        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('racePermissions').child(auth.uid).child($raceId).val() === true)",
+        ".read": "(auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('racePermissions').child(auth.uid).child($raceId).val() === true)) || root.child('publicRaces').child($raceId).val() === true",
         ".write": false,
 
         "athletes": {
