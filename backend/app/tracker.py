@@ -92,6 +92,18 @@ class TrackerMonitor:
             item for item in races
             if str(item.get("match_cd")) in public_matches
             and str(item.get("level_cd")) in public_classes
+            # TrackerMonitor is SailFish-specific: it polls SailFish's own
+            # get_snapshot endpoint for pre-start GPS signal health, which
+            # only exists for SailFish races. HawkCast races are
+            # namespaced "hawkcast:{heat_id}" (see app/hawkcast.py) and
+            # currently share the same sailfish_status="50" placeholder
+            # (see app/hawkcast.py's lifecycle note) so they otherwise
+            # pass the filters above and get polled here too - producing
+            # a caught-but-logged SailFish API error every cycle for a
+            # race SailFish has never heard of. HawkCast already gets its
+            # own live-signal data directly from the bridge/extension, so
+            # it never needs this SailFish-specific tracker path.
+            and not str(item.get("race_cd") or "").startswith("hawkcast:")
         ]
         if monitored:
             await asyncio.gather(*(

@@ -2,6 +2,75 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-08-14 (ต่อ x4) — HawkCast production closeout
+
+### แก้ไข: TrackerMonitor poll HawkCast race ผ่าน SailFish API (log noise)
+
+- `app/tracker.py::poll_once` กรอง race_cd ที่ขึ้นต้นด้วย `hawkcast:` ออกจาก
+  รายการที่ poll ผ่าน SailFish `get_snapshot` — เดิม error ถูก catch ไว้แล้ว
+  (ไม่ crash, `RestartCount` ไม่เพิ่ม) แต่ spam log ทุก cycle
+- ยืนยันจริงกับ production traffic: 0 occurrence ของ
+  `Tracker status poll failed for hawkcast:*` หลังแก้ (เทียบกับก่อนแก้ที่เกิด
+  ต่อเนื่อง)
+
+### เพิ่ม: HawkCast lifecycle (waiting/live/finished) ผ่าน silence timeout
+
+- ตรวจสอบ real captured data ครบทุก message type ที่ HawkCast ส่งมา (`gps`,
+  `ranking`, `event_snapshot`, `heat_discovered`, `connection`,
+  `event_poll`) — **ไม่มี field ระบุ lifecycle state ที่ชัดเจนเลย**
+  (`ranking[].status`/`is_goal` เป็นค่าว่าง/false เสมอในข้อมูลจริง) —
+  packet silence เป็นสัญญาณเดียวที่สังเกตได้จริง
+- เพิ่ม `app/hawkcast_lifecycle.py::HawkcastLifecycleMonitor` — background
+  sweep (ทุก 60s) เปลี่ยน `sailfish_status` เป็น `"99"` ให้ race `hawkcast:*`
+  ที่ไม่มี ingest มา >5 นาที (ค่า default ทั้งคู่ตั้งได้ผ่าน config) —
+  **ตั้งใจไม่ตั้ง** `archived_at`/`history_imported_at` เพราะ field นี้แปลว่า
+  "ย้ายไปตาราง cold archive แล้ว" ซึ่ง HawkCast telemetry ไม่ได้อยู่ที่นั่น
+  (อยู่ใน `telemetry_athlete_readings` เหมือน SailFish live path) — track/replay
+  endpoint ที่มีอยู่แล้วยังใช้งานได้ปกติ แต่ยังไม่ขึ้นในหมวด public-history
+  catalog (ต้องมี field นี้) — เป็น follow-up ที่บันทึกไว้ ยังไม่ทำรอบนี้
+
+### เพิ่ม: Rank ในตารางนักกีฬาสด (frontend)
+
+- `rank` (HawkCast-only) ไหลจาก payload จริง → `_normalize()` → pipeline →
+  Firebase RTDB → `mapFirebaseAthlete` → column "อันดับ" ใหม่ใน
+  `AthleteTable` — เป็น `—` เสมอสำหรับ SailFish (ไม่ fabricate)
+
+### เพิ่ม: เครื่องมือ dry-run ล้าง Firebase node เก่า (ยังไม่รันจริง)
+
+- `backend/tools/hawkcast_stale_firebase_nodes.py` — dry-run โดย default
+  ตรวจ node เก่า scheme `hawkcast:{athleteId}` ที่ไม่ได้ update มานานเกิน
+  threshold (default 6 ชม.) เฉพาะ race `hawkcast:*` เท่านั้น ไม่แตะ SailFish
+  เด็ดขาด — รันจริงกับ production dry-run แล้ว พบ node เก่า 58 ตัว (threshold
+  ทดสอบ 0.1 ชม.) แต่ **ยังไม่ได้ลบจริง** (`--delete` ต้อง operator สั่งเอง)
+
+### ตรวจสอบแล้วแต่ยังไม่ implement: Cloudflare ingress สำหรับ Extension
+
+- พบ cloudflared container ที่รันอยู่แล้ว 2 ตัว (`n8n_zort_cloudflared`,
+  `notebooklm-tunnel`) แต่ทั้งคู่รันแบบ `tunnel run --token` (ingress config
+  อยู่บน Cloudflare dashboard ทั้งหมด ไม่มีไฟล์ local ให้ตรวจ) — reuse โดยไม่มี
+  สิทธิ์เข้า dashboard เสี่ยงทำ route ของ n8n/notebooklm พังโดยไม่รู้ตัว —
+  **ต้องให้ operator สร้าง tunnel ใหม่แยกต่างหากสำหรับ HawkCast** (ขั้นตอนละเอียด
+  อยู่ใน README "Cloudflare ingress") — Extension/Bridge bind ไม่ได้แก้อะไรใน
+  session นี้ เพื่อไม่ให้ path ที่ทำงานอยู่ตอนนี้ (Tailscale) พัง
+- **เหตุการณ์ระหว่างตรวจสอบ (แก้ไขแล้ว)**: คำสั่ง `docker inspect` ที่ใช้ตรวจ
+  container ของ n8n_zort_cloudflared พิมพ์ tunnel run-token จริงออกทาง
+  terminal โดยไม่ตั้งใจ (ไม่ใช่ config ของ YRAT) — ไม่ได้ใช้ค่านั้นทำอะไรต่อ
+  แต่แนะนำให้ operator rotate token นั้นผ่าน Cloudflare dashboard เพื่อความ
+  ปลอดภัย
+
+### Vendored: `external/hawkcast-extension/` เข้า git repo
+
+- ตรวจสอบแล้วว่าไม่มี `.git` แยก, ไม่มี secret, ไม่มี `node_modules`/build
+  artifact — vendor เข้า repo นี้ตามที่ operator ระบุไว้ว่าเป็นทางเลือกที่
+  ต้องการเมื่อเงื่อนไขเหล่านี้ผ่าน (extension เป็น production-critical
+  component จริงแล้ว มีข้อมูลการแข่งขันจริงไหลผ่าน)
+
+### Tests
+
+- เพิ่ม 3 tests (TrackerMonitor แยก HawkCast/SailFish ถูกต้อง), 4 tests
+  (HawkcastLifecycleMonitor), 5 tests (stale-node classification logic) —
+  รวม baseline 161 → **173 tests ผ่านทั้งหมด**
+
 ## 2026-08-14 (ต่อ x3)
 
 ### แก้ไข: HawkCast แสดง Speed/COG เป็น "—" แม้ต้นทางมีค่าจริง

@@ -37,6 +37,18 @@ class Settings(BaseSettings):
     tracker_poll_seconds: float = 5.0
     tracker_online_seconds: int = 15
     tracker_stale_seconds: int = 60
+
+    # HawkCast exposes no explicit waiting/live/finished state anywhere in
+    # its payload (confirmed by inspecting real captured production data
+    # across every message type: gps, ranking, event_snapshot,
+    # heat_discovered, connection, event_poll - none carry a lifecycle
+    # field; `ranking[].status` and `ranking[].is_goal` are always empty/
+    # false in real data). Packet silence is the only observable signal,
+    # so a race is marked finished (sailfish_status="99") once no ingest
+    # has touched it for this long - a documented, deliberate fallback,
+    # not a guess.
+    hawkcast_finish_timeout_seconds: float = 300.0
+    hawkcast_lifecycle_poll_seconds: float = 60.0
     raw_retention_days: int = 30
     wind_freshness_seconds: int = 5
     batch_flush_seconds: float = 1.0

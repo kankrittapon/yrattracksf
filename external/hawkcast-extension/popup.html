@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Hawkcast Bridge</title>
+  <style>
+    :root{color-scheme:dark;--bg:#08111f;--panel:#0f1b2d;--panel2:#132238;--line:#213553;--text:#eef5ff;--muted:#8fa7c4;--green:#29d391;--amber:#f5b942;--red:#ff6577;--blue:#5aa9ff}
+    *{box-sizing:border-box} body{margin:0;width:390px;background:radial-gradient(circle at top right,#16345d 0,#08111f 42%);font:13px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--text)}
+    .wrap{padding:16px}.top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px}.brand{font-size:17px;font-weight:800;letter-spacing:.2px}.sub{color:var(--muted);font-size:11px;margin-top:2px}.pill{display:flex;align-items:center;gap:6px;border:1px solid var(--line);padding:5px 9px;border-radius:999px;background:#0b1728;font-size:11px;font-weight:700}.dot{width:7px;height:7px;border-radius:50%;background:#64748b;box-shadow:0 0 0 3px #64748b22}.dot.live{background:var(--green);box-shadow:0 0 0 3px #29d39122}.dot.warn{background:var(--amber)}.dot.err{background:var(--red)}
+    .card{background:linear-gradient(180deg,#102039,#0d1a2d);border:1px solid var(--line);border-radius:14px;padding:13px;margin-bottom:10px;box-shadow:0 10px 30px #0003}.label{font-size:10px;color:var(--muted);font-weight:800;letter-spacing:.9px;margin-bottom:7px}.row{display:flex;gap:8px;align-items:center} select,input{width:100%;border:1px solid #2a4162;border-radius:9px;background:#091525;color:var(--text);padding:9px 10px;outline:none} select:focus,input:focus{border-color:var(--blue)}button{border:0;border-radius:9px;padding:9px 11px;font-weight:800;cursor:pointer;background:#203653;color:var(--text)}button:hover{filter:brightness(1.12)}button.primary{background:linear-gradient(135deg,#168f68,#22c98a);color:#04130d}button.stop{background:linear-gradient(135deg,#b5283c,#e84c62);color:white}button.ghost{border:1px solid #2a4162;background:#0a1728;color:#cfe2fa}button.icon{padding:9px 10px;min-width:39px}.event-meta{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:6px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.stat{background:#091525;border:1px solid #203653;border-radius:10px;padding:9px;text-align:center}.num{font-size:18px;font-weight:900}.cap{font-size:10px;color:var(--muted);margin-top:1px}.health{display:grid;gap:7px}.hrow{display:flex;justify-content:space-between;align-items:center}.hleft{display:flex;align-items:center;gap:7px}.small{font-size:11px;color:var(--muted)}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.track{width:100%;padding:11px;margin-top:10px}.footer{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px;padding:2px 2px 0}.link{color:#b8d7ff;cursor:pointer}.error{display:none;margin-bottom:10px;border:1px solid #70303c;background:#2a1118;color:#ffc5ce;border-radius:10px;padding:9px}.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div><div class="brand">HAWKCAST BRIDGE</div><div class="sub">Public race telemetry → YRAT bridge</div></div>
+      <div class="pill"><span id="mainDot" class="dot"></span><span id="mainState">IDLE</span></div>
+    </div>
+    <div id="errorBox" class="error"></div>
+
+    <div class="card">
+      <div class="label">EVENT</div>
+      <div class="row"><select id="eventSelect"></select><button id="refreshBtn" class="icon ghost" title="Refresh event">↻</button></div>
+      <div class="event-meta"><span id="eventIdText">Event #—</span><span id="eventSeen">—</span></div>
+    </div>
+
+    <div class="card">
+      <div class="label">RACE / HEAT</div>
+      <select id="heatSelect"></select>
+      <div class="event-meta"><span id="heatMeta">เลือก race ที่ต้องการ</span><span id="tenantMeta">Tenant —</span></div>
+      <div class="actions"><button id="openEventBtn" class="ghost">Open Event</button><button id="openRaceBtn" class="ghost">Open Race ↗</button></div>
+    </div>
+
+    <div class="card">
+      <div class="stats">
+        <div class="stat"><div id="devices" class="num">—</div><div class="cap">DEVICES</div></div>
+        <div class="stat"><div id="matched" class="num">—</div><div class="cap">MATCHED</div></div>
+        <div class="stat"><div id="lastRx" class="num">—</div><div class="cap">LAST RX</div></div>
+      </div>
+      <div class="health" style="margin-top:12px">
+        <div class="hrow"><div class="hleft"><span id="gpsDot" class="dot"></span><span>GPS Feed</span></div><span id="gpsText" class="small">Waiting</span></div>
+        <div class="hrow"><div class="hleft"><span id="rankDot" class="dot"></span><span>Ranking</span></div><span id="rankText" class="small">Waiting</span></div>
+        <div class="hrow"><div class="hleft"><span id="serverDot" class="dot"></span><span>Bridge Server</span></div><span id="serverText" class="small">Checking</span></div>
+      </div>
+      <button id="trackBtn" class="track primary">▶ START TRACKING</button>
+    </div>
+
+    <div class="footer"><span id="counts">0 GPS · 0 ranking</span><span id="settingsBtn" class="link">⚙ Settings</span></div>
+  </div>
+<script src="popup.js"></script>
+</body>
+</html>

@@ -71,6 +71,11 @@ export interface AthleteState {
   relative_angle_degree: number | null;
   upwind_vmg_knots: number | null;
   vmc_knots: number | null;
+  // Only ever populated for source="hawkcast" live readings (HawkCast
+  // publishes a rank field the client provides; SailFish has no
+  // equivalent live-rank concept) - stays null for SailFish, never
+  // fabricated.
+  rank: number | null;
   updated_at: string;
 }
 
@@ -125,6 +130,7 @@ export function mapFirebaseAthlete(raceCd: string, teamCd: string, node: Firebas
     relative_angle_degree: null,
     upwind_vmg_knots: null,
     vmc_knots: null,
+    rank: node.rank,
     updated_at: new Date(node.updatedAt || Date.now()).toISOString(),
   };
 }

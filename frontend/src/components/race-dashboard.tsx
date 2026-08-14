@@ -1269,12 +1269,14 @@ function RaceMap({athletes, wind, teamMap}: {athletes: AthleteState[]; wind: Win
 function AthleteTable({athletes, teamMap}: {athletes: AthleteState[]; teamMap: Map<string, Team>}) {
   return (
     <div className="athlete-table">
-      <div className="table-head"><span>ใบเรือ / นักกีฬา</span><span>ทิศทาง (COG)</span><span>มุมเทียบลม</span><span>VMC</span><span>สถานะ</span></div>
+      <div className="table-head"><span>ใบเรือ / นักกีฬา</span><span>อันดับ</span><span>ทิศทาง (COG)</span><span>มุมเทียบลม</span><span>VMC</span><span>สถานะ</span></div>
       {athletes.map((athlete) => {
         const team = teamMap.get(athlete.team_cd);
         const fresh = freshness(athlete.updated_at);
         return <div className="table-row" key={athlete.team_cd}>
           <span><b>{team?.sail_no || "—"}</b><i>{team?.team_name || athlete.team_cd.slice(0, 8)}</i></span>
+          {/* rank only ever populated for source="hawkcast" - stays "—" for SailFish, never fabricated */}
+          <span>{athlete.rank ?? "—"}</span>
           <span>{number(athlete.cog_degree, 0)}°</span>
           <span>{number(athlete.relative_angle_degree, 0)}°</span>
           <span className={(athlete.vmc_knots || 0) >= 0 ? "positive" : "negative"}>{number(athlete.vmc_knots)}<small> นอต</small></span>

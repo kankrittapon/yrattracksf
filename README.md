@@ -689,6 +689,124 @@ device - ranking is a separate, asynchronously-arriving enrichment, not a
 precondition for recording valid telemetry (see Troubleshooting below for
 why this mattered).
 
+### HawkCast lifecycle (waiting/live/finished)
+
+**HawkCast exposes no explicit lifecycle state anywhere in its payload** —
+verified by inspecting every real message type the bridge/extension observes
+(`gps`, `ranking`, `event_snapshot`, `heat_discovered`, `connection`,
+`event_poll`) in real captured production data: none carry a race/heat
+status field, and `ranking[].status`/`ranking[].is_goal` were always
+empty-string/false across the entire real sample. Packet silence is the only
+observable signal.
+
+`app/hawkcast_lifecycle.py::HawkcastLifecycleMonitor` implements a
+**deliberate, documented timeout fallback**: a background sweep (every
+`HAWKCAST_LIFECYCLE_POLL_SECONDS`, default 60s) marks any `hawkcast:*` race
+whose most recent ingest (`races.updated_at`) is older than
+`HAWKCAST_FINISH_TIMEOUT_SECONDS` (default 300s / 5 min) as
+`sailfish_status="99"` (finished — reusing the same status column and value
+every other query already filters on, not a new field, since no other
+HawkCast-specific meaning was proven necessary). SailFish races are never
+touched by this monitor (Python-side `race_cd.startswith("hawkcast:")`
+check).
+
+**Does not** set `archived_at`/`history_imported_at` — those specifically
+mean "moved to the cold archive tables" (`athlete_readings`/
+`wind_readings`), which is not where HawkCast telemetry lives (it stays in
+`telemetry_athlete_readings`/`telemetry_wind_readings`, the same live-write
+tables SailFish's live path uses). Practical effect: a finished HawkCast
+race's track/replay remains reachable via the existing authenticated
+`/api/races/{race_cd}/track`/`/replay` endpoints (which query
+`telemetry_*` directly, unconditional on status), but does **not** yet
+appear in the public catalog's "history" bucket
+(`app/public.py::get_public_catalog` requires one of those two fields) —
+a known, documented follow-up, not implemented this session.
+
+### Tracker source isolation (fixed 2026-08-14)
+
+`TrackerMonitor` (`app/tracker.py`) polls SailFish's own `get_snapshot` API
+for pre-start GPS signal health — this only exists for SailFish races.
+Because HawkCast races share the same `sailfish_status="50"` placeholder,
+they used to get swept into this poll too, producing a caught-but-harmless
+(never crashed, `RestartCount` never increased) but noisy
+`ERROR:app.tracker:Tracker status poll failed for hawkcast:*` on every
+cycle. Fixed by excluding any `race_cd` starting with `hawkcast:` from the
+monitored set — HawkCast already gets its own live-signal data directly
+from the bridge/extension and never needed this SailFish-specific path.
+
+### Rank in the live athlete table
+
+`rank` (HawkCast-only — SailFish has no equivalent live-rank concept) now
+flows all the way through: `ranking[].rank` (HawkCast) → `_normalize()` →
+`TelemetryPipeline` → Firebase RTDB (`/live/{race_cd}/athletes/{team_cd}/
+rank`, already published from an earlier session) → `FirebaseLiveAthlete`/
+`mapFirebaseAthlete` (frontend, `src/types/dashboard.ts`) → a new "อันดับ"
+column in the live athlete table (`AthleteTable`,
+`src/components/race-dashboard.tsx`). Stays `—` for SailFish athletes
+(`rank` is `null`), never fabricated.
+
+### Stale Firebase node cleanup (dry-run tool)
+
+Nodes written under the pre-2026-08-14 identity scheme
+(`hawkcast:{athleteId}`) stop updating once the fix ships (new writes go to
+`hawkcast:device:{deviceId}`) but are **not deleted automatically** — RTDB
+has no TTL/expiry mechanism, and deleting production data outright without
+explicit confirmation is not something this session does unilaterally.
+
+```bash
+cd backend
+python tools/hawkcast_stale_firebase_nodes.py                 # dry-run report only (default)
+python tools/hawkcast_stale_firebase_nodes.py --stale-hours 12 # adjust threshold
+python tools/hawkcast_stale_firebase_nodes.py --delete         # actually delete (operator decision)
+```
+
+A node is only ever classified deletable when it (1) does **not** start with
+`device:` (old scheme), (2) has been inactive longer than `--stale-hours`
+(default 6h — proves it's not currently updating), and (3) belongs to a
+`hawkcast:*` race (never SailFish). Anything ambiguous (missing/unparseable
+`updatedAt`) is reported as **uncertain** and never auto-deleted even with
+`--delete`.
+
+### Cloudflare ingress — investigated, NOT migrated this session
+
+The operator's target architecture routes the Extension through a
+Cloudflare Tunnel hostname instead of the bridge's current Tailscale IP
+bind, so the extension needs no Tailscale membership. **This was
+investigated but not implemented** — two `cloudflared` containers already
+run on this host (`n8n_zort_cloudflared`, `notebooklm-tunnel`), but **both
+run in token-based `tunnel run --token`/`TUNNEL_TOKEN` mode with no local
+`config.yml`** — their ingress hostnames/rules live entirely in the
+Cloudflare Zero Trust dashboard, not in any locally-inspectable file, and
+reusing either without dashboard access risks silently breaking n8n's or
+notebooklm's existing routing. No `~/.cloudflared/` or `/etc/cloudflared/`
+config directory exists on this host either.
+
+**Operator action required** (needs Cloudflare dashboard access this
+session does not have):
+1. In the Cloudflare Zero Trust dashboard, create a **new, dedicated**
+   tunnel for HawkCast ingest (do not reuse the n8n_zort or notebooklm
+   tunnels).
+2. Add a public hostname route on that tunnel pointing to
+   `http://127.0.0.1:8090` (the bridge — already bound there is fine to
+   keep as a fallback, or move to `127.0.0.1`-only once Cloudflare is
+   confirmed working, per the staged-cutover plan below).
+3. Run the resulting `cloudflared` container/service on `ai-brain` (a
+   `docker run cloudflare/cloudflared:latest tunnel run --token <new-token>`
+   pattern, matching the existing containers, is the simplest way to keep
+   it consistent with what's already running here).
+4. Verify `curl https://<new-hostname>/api/hawkcast/status` returns the
+   bridge's real status before changing the extension.
+5. Only then update `external/hawkcast-extension/options.js`'s default/
+   documented Bridge URL to the new HTTPS hostname, and switch the
+   `hawkcast-bridge.service` unit's `--host` back to `127.0.0.1` (staged
+   cutover — keep the Tailscale bind working until the Cloudflare path is
+   verified end-to-end with real traffic, then remove it).
+
+No extension or bridge-bind changes were made this session for this reason
+— the currently-working Tailscale-based path (`--host <tailscale-ip>
+--port 8090`) was left untouched rather than broken in pursuit of a
+migration that can't be safely completed without dashboard access.
+
 ## การเชื่อมต่อและความปลอดภัย
 
 ### Supabase

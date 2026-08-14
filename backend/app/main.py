@@ -34,6 +34,7 @@ from .public import (
 from .repository import Repository
 from .sailfish import SailfishClient
 from .telemetry_pipeline import TelemetryPipeline
+from .hawkcast_lifecycle import HawkcastLifecycleMonitor
 from .tracker import TrackerMonitor
 from .schemas import (
     ArmRequest,
@@ -291,6 +292,8 @@ async def lifespan(app: FastAPI):
     await app.state.history.start()
     app.state.tracker_monitor = TrackerMonitor(settings, sailfish, local_repository)
     await app.state.tracker_monitor.start()
+    app.state.hawkcast_lifecycle_monitor = HawkcastLifecycleMonitor(settings, local_repository)
+    await app.state.hawkcast_lifecycle_monitor.start()
     # PHASE 9: legacy/optional cold-archive worker - disabled by default,
     # see supabase_legacy_archive_enabled. Still takes the Supabase
     # repository, since its entire job is migrating data OUT of Supabase.
@@ -333,6 +336,7 @@ async def lifespan(app: FastAPI):
     await app.state.public_visibility_sync.shutdown()
     await app.state.archive.shutdown()
     await app.state.tracker_monitor.shutdown()
+    await app.state.hawkcast_lifecycle_monitor.shutdown()
     await app.state.history.shutdown()
     await app.state.live_publisher.shutdown()
     await app.state.pipeline.shutdown()
