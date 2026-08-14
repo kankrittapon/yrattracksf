@@ -1,6 +1,21 @@
-"""Standalone FastAPI router for Hawkcast → YRAT Extension Bridge v0.2.1.
+"""Standalone FastAPI router for Hawkcast → YRAT Extension Bridge v0.3.0.
 
 This remains intentionally separate from the existing SailFish backend.
+
+SECURITY MODEL (v0.3.0, 2026-08-14): Extension -> Bridge is intentionally
+TOKENLESS. The browser extension previously carried a manually-configured
+HAWKCAST_BRIDGE_TOKEN, which meant a real secret lived inside browser
+extension storage, reachable by anything with access to the browser
+profile. The bridge now trusts its network position instead of a shared
+secret: this router MUST ONLY ever be reachable from a trusted LAN/
+Tailscale path (see README.md "Hawkcast Bridge" - :8090 must never be
+exposed via Tailscale Funnel or the public internet). If that network
+boundary cannot be guaranteed, do not run this service - there is no
+application-layer authentication left on these endpoints.
+
+Bridge -> YRAT backend remains authenticated (see _forward_to_yrat below) -
+that leg crosses a real trust boundary (this process to the FastAPI
+backend holding real race data) and keeps HAWKCAST_YRAT_TOKEN.
 
 Changes in v0.2.1:
 - tolerant ingest: accepts a normal batch or a single item and avoids FastAPI 422s
@@ -8,18 +23,30 @@ Changes in v0.2.1:
 - recursively strips Hawkcast token/fbclid query params before memory/archive;
 - reports rejected malformed items without rejecting valid telemetry in the same request.
 
+Changes in v0.3.0:
+- removed HAWKCAST_BRIDGE_TOKEN / Extension->Bridge auth entirely (network
+  isolation is now the sole security boundary for this router - see above);
+- added best-effort forwarding of accepted gps items to the YRAT backend's
+  authenticated internal ingest endpoint (previously this bridge only
+  archived/cached locally and forwarded nothing onward - HAWKCAST_YRAT_URL/
+  HAWKCAST_YRAT_TOKEN were already present in the systemd unit but nothing
+  in this codebase used them).
+
 Usage:
     from hawkcast_bridge import router as hawkcast_router
     app.include_router(hawkcast_router)
 
 Env:
-    HAWKCAST_BRIDGE_TOKEN=<random-secret>
     HAWKCAST_BRIDGE_ARCHIVE=/var/lib/yrat/hawkcast-bridge.jsonl
+    HAWKCAST_YRAT_URL=http://127.0.0.1:8000/internal/hawkcast/ingest
+    HAWKCAST_YRAT_TOKEN=<random-secret, must match backend HAWKCAST_INTERNAL_TOKEN>
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import threading
 from datetime import datetime, timezone
@@ -27,25 +54,25 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Header, HTTPException, Request
+import httpx
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+logger = logging.getLogger("hawkcast_bridge")
+
 router = APIRouter(prefix="/api/hawkcast", tags=["hawkcast-bridge"])
-TOKEN = os.getenv("HAWKCAST_BRIDGE_TOKEN", "")
-if not TOKEN:
-    # Fail closed, not open: an unset token used to mean "accept every
-    # request unauthenticated" (see _check_token below, previously
-    # `if TOKEN and received != TOKEN`). That was found during a production
-    # validation session - the systemd unit had never actually set this
-    # variable. Refuse to start rather than silently serve an unauthenticated
-    # ingest endpoint.
-    raise RuntimeError(
-        "HAWKCAST_BRIDGE_TOKEN is not set - refusing to start with an "
-        "unauthenticated ingest endpoint. Set HAWKCAST_BRIDGE_TOKEN to a "
-        "strong random secret before starting this service."
-    )
 ARCHIVE = Path(os.getenv("HAWKCAST_BRIDGE_ARCHIVE", "./data/hawkcast-bridge.jsonl"))
 LOCK = threading.Lock()
+
+YRAT_URL = os.getenv("HAWKCAST_YRAT_URL", "")
+YRAT_TOKEN = os.getenv("HAWKCAST_YRAT_TOKEN", "")
+if not YRAT_URL or not YRAT_TOKEN:
+    logger.warning(
+        "HAWKCAST_YRAT_URL/HAWKCAST_YRAT_TOKEN not configured - accepted "
+        "telemetry will be archived/cached locally only and NOT forwarded "
+        "to the YRAT backend. Set both to enable forwarding."
+    )
+_YRAT_CLIENT = httpx.AsyncClient(timeout=5.0) if YRAT_URL and YRAT_TOKEN else None
 
 latest_gps: dict[str, dict[str, Any]] = {}
 rankings_by_heat: dict[int, dict[str, dict[str, Any]]] = {}
@@ -64,15 +91,6 @@ class BridgeItem(BaseModel):
     page_url: str | None = None
     captured_at: str | None = None
     data: dict[str, Any] = Field(default_factory=dict)
-
-
-def _check_token(received: str | None) -> None:
-    # Defense in depth: TOKEN is guaranteed non-empty by the module-load
-    # guard above, but an explicit unconditional comparison (rather than
-    # `if TOKEN and ...`) means this function can never be accidentally
-    # made permissive again by a future edit that removes that guard.
-    if received != TOKEN:
-        raise HTTPException(status_code=401, detail="invalid bridge token")
 
 
 def _safe_int(value: Any) -> int | None:
@@ -141,6 +159,44 @@ def _coerce_item(raw: Any) -> BridgeItem | None:
         data=_sanitize_value(data),
     )
     return item
+
+
+async def _forward_to_yrat(items: list[BridgeItem]) -> None:
+    """Best-effort forward of accepted gps items to the YRAT backend's
+    authenticated internal ingest endpoint. Never raises into the caller -
+    the extension's ingest response must succeed regardless of whether the
+    YRAT backend is reachable (mirrors the resilience principle used
+    throughout the rest of this codebase: a downstream outage must not
+    break the upstream write path). Only 'gps' items carry the fields
+    backend/app/hawkcast.py's _normalize() needs (event_id/heat_id/
+    athlete) - other item types (ranking, heat_discovered, event_snapshot)
+    exist only for this bridge's own local state and are not forwarded.
+    """
+    if _YRAT_CLIENT is None or not items:
+        return
+    payload_items = []
+    for item in items:
+        if item.type != "gps":
+            continue
+        device_id = str(item.data.get("device_id") or "")
+        if not device_id:
+            continue
+        row = item.model_dump()
+        heat_id = item.heat_id
+        row["athlete"] = rankings_by_heat.get(heat_id, {}).get(device_id) if heat_id else None
+        payload_items.append(row)
+    if not payload_items:
+        return
+    try:
+        response = await _YRAT_CLIENT.post(
+            YRAT_URL,
+            json={"items": payload_items},
+            headers={"X-Hawkcast-Internal-Token": YRAT_TOKEN},
+        )
+        if response.status_code >= 400:
+            logger.warning("YRAT forward rejected batch: HTTP %s", response.status_code)
+    except Exception as exc:
+        logger.warning("YRAT forward failed: %s", exc)
 
 
 def _archive(items: list[BridgeItem]) -> None:
@@ -223,7 +279,6 @@ def _consume(item: BridgeItem) -> None:
 @router.post("/ingest")
 async def ingest(
     request: Request,
-    x_hawkcast_bridge_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
     """Tolerant bridge endpoint.
 
@@ -234,7 +289,6 @@ async def ingest(
     Invalid individual items are counted as rejected while valid items continue.
     This deliberately prevents harmless extension envelope drift from producing 422.
     """
-    _check_token(x_hawkcast_bridge_token)
     try:
         payload = await request.json()
     except Exception as exc:
@@ -259,6 +313,10 @@ async def ingest(
     for item in accepted:
         _consume(item)
     _archive(accepted)
+    if _YRAT_CLIENT is not None:
+        # Fire-and-forget: must never delay or fail the extension's
+        # response (which only reflects local accept/reject counts).
+        asyncio.create_task(_forward_to_yrat(accepted))
 
     return {
         "ok": True,
@@ -269,8 +327,7 @@ async def ingest(
 
 
 @router.get("/status")
-def status(x_hawkcast_bridge_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(x_hawkcast_bridge_token)
+def status() -> dict[str, Any]:
     return {
         "ok": True,
         "last_seen": last_seen,
@@ -279,22 +336,19 @@ def status(x_hawkcast_bridge_token: str | None = Header(default=None)) -> dict[s
         "events": sorted(known_events),
         "heats": sorted(known_heats),
         "archive": str(ARCHIVE),
-        "bridge_version": "0.2.1",
+        "bridge_version": "0.3.0",
     }
 
 
 @router.get("/events")
-def events(x_hawkcast_bridge_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(x_hawkcast_bridge_token)
+def events() -> dict[str, Any]:
     return {"events": [known_events[k] for k in sorted(known_events, reverse=True)]}
 
 
 @router.get("/heats")
 def heats(
     event_id: int | None = None,
-    x_hawkcast_bridge_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    _check_token(x_hawkcast_bridge_token)
     rows = [
         dict(v, heat_id=k)
         for k, v in known_heats.items()
@@ -305,8 +359,7 @@ def heats(
 
 
 @router.get("/latest")
-def latest(x_hawkcast_bridge_token: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(x_hawkcast_bridge_token)
+def latest() -> dict[str, Any]:
     return {
         "last_seen": last_seen,
         "events": known_events,
@@ -319,9 +372,7 @@ def latest(x_hawkcast_bridge_token: str | None = Header(default=None)) -> dict[s
 def live(
     heat_id: int,
     matched_only: bool = True,
-    x_hawkcast_bridge_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    _check_token(x_hawkcast_bridge_token)
     rows = [row for row in latest_gps.values() if row.get("heat_id") == heat_id]
     if matched_only:
         rows = [row for row in rows if row.get("athlete") is not None]
@@ -331,9 +382,7 @@ def live(
 @router.get("/ranking/{heat_id}")
 def ranking(
     heat_id: int,
-    x_hawkcast_bridge_token: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    _check_token(x_hawkcast_bridge_token)
     mapping = rankings_by_heat.get(heat_id, {})
     rows = list(mapping.values())
     rows.sort(key=lambda x: x.get("rank") if isinstance(x.get("rank"), int) else 999999)

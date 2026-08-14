@@ -2,6 +2,42 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-08-14 (ต่อ x2)
+
+### เปลี่ยน: Hawkcast Bridge เป็น tokenless (Extension→Bridge) + rotate secret (Bridge→Backend)
+
+- Operator ตัดสินใจใหม่: Extension→Bridge ไม่ต้องใช้ token อีกต่อไป (secret เดิมอยู่ใน
+  `chrome.storage.local` ของ browser) เปลี่ยนไปพึ่ง network isolation แทน (Bridge ต้อง
+  เข้าถึงได้เฉพาะ Tailscale/LAN เท่านั้น ไม่เคยผ่าน Funnel หรืออินเทอร์เน็ตสาธารณะ)
+- `hawkcast-bridge-v2.1/hawkcast_bridge.py`: ลบ `HAWKCAST_BRIDGE_TOKEN`/`_check_token`
+  ออกทั้งหมดจากทุก endpoint (`/ingest`, `/status`, `/events`, `/heats`, `/latest`,
+  `/live/{heat_id}`, `/ranking/{heat_id}`) และลบ fail-closed startup guard ของ token นี้
+- **พบและแก้ gap ที่ไม่เคยมีมาก่อน**: Bridge ไม่เคย forward ข้อมูลไปที่ backend เลย แม้
+  systemd unit จะเตรียม `HAWKCAST_YRAT_URL`/`HAWKCAST_YRAT_TOKEN` ไว้ก็ตาม — เพิ่ม
+  `_forward_to_yrat()` ให้ POST รายการ `type=gps` ไปที่ backend จริง แบบ best-effort
+  (ไม่บล็อก/ไม่ทำให้ Extension ingest ล้มเหลวถ้า backend ไม่ตอบ)
+- Rotate `HAWKCAST_YRAT_TOKEN`/`HAWKCAST_INTERNAL_TOKEN`: session ก่อนหน้าพิมพ์ค่า
+  token เดิมออกทาง terminal โดยไม่ตั้งใจ (ถือว่ารั่วแล้ว) — generate ค่าใหม่, ตั้งค่าใน
+  `backend/.env` แล้ว, เตรียม `tools/setup-hawkcast-bridge-env.sh` ให้ operator รันด้วย
+  sudo เพื่อตั้งค่าฝั่ง Bridge ให้ตรงกัน (อ่านค่าจาก `backend/.env` เอง ไม่ต้อง
+  copy/paste, ไม่ print ค่าเลย)
+- ย้าย secret ออกจาก `.service` file ที่ทุกคนอ่านได้ (`-rw-r--r--`) ไปเป็น
+  `/etc/hawkcast-bridge.env` (mode `600`, root:root) อ้างด้วย `EnvironmentFile=`
+- แก้ bind address จาก `0.0.0.0:8090` เป็น tailscale interface IP ของเครื่องเท่านั้น
+  (ยืนยันแล้วว่า Funnel ไม่เคย proxy พอร์ต 8090 อยู่แล้ว — แก้เพิ่มเติมเพื่อความปลอดภัย
+  ระดับ bind/firewall ด้วย)
+- ลบ `tools/fix-hawkcast-bridge-token.sh` เดิม (ล้าสมัยแล้ว จะเขียน
+  `HAWKCAST_BRIDGE_TOKEN` กลับเข้าไปซึ่งโค้ดปัจจุบันไม่อ่านค่านี้อีกต่อไป)
+- Extension source (`external/hawkcast-extension/`) แก้ไขจริง ไม่ใช่แค่เอกสาร: ลบ field
+  `token`, header `X-Hawkcast-Bridge-Token`, และช่อง input "BRIDGE TOKEN" ออกจาก
+  `background.js`/`options.js`/`options.html` ทั้งหมด — ยืนยันว่า Extension ไม่เคยรู้จัก
+  `HAWKCAST_YRAT_TOKEN` เลย (grep ทั้ง source แล้ว)
+- เพิ่ม test suite ใหม่ให้ `hawkcast-bridge-v2.1/` (ไม่เคยมี test มาก่อน) — 8 tests
+  ยืนยัน tokenless ingest, forward-with-token, best-effort ไม่ raise เมื่อ backend ล่ม
+- **เหตุการณ์ระหว่างทำงาน (แก้ไขแล้ว)**: คำสั่งตรวจสอบพลาดลบไฟล์ archive ข้อมูลการแข่งขัน
+  จริง (`hawkcast-bridge-v2.1/data/hawkcast-bridge.jsonl`, 95,479 แถว, ไม่เคย commit เข้า
+  git) กู้คืนสำเร็จครบทุกแถวจาก tool output buffer ทันที ไม่มีข้อมูลสูญหาย
+
 ## 2026-08-14 (ต่อ)
 
 ### แก้ไข: หน้าสาธารณะโดน 429 หลังย้ายออกจาก Supabase (production blocker)

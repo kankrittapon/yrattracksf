@@ -180,7 +180,8 @@ active) ไม่ใช่ history — หลักการเดียวก�
 |---|---|---|
 | `frontend/` | ใช้งานหลัก | Next.js + TypeScript Dashboard สำหรับ Vercel |
 | `backend/` | ใช้งานหลัก | FastAPI Collector + Telemetry Pipeline + ตัวนำเข้าข้อมูลย้อนหลังบน `ai-brain` |
-| `hawkcast-bridge-v2.1/` | ใช้งานหลัก (หยุดชั่วคราว) | Hawkcast Extension Bridge, รันด้วย `hawkcast-bridge.service` พอร์ต 8090 — ปัจจุบันหยุดโดยตั้งใจหลังเหตุการณ์ Supabase, ยังไม่ได้ commit เข้า git repository นี้ |
+| `hawkcast-bridge-v2.1/` | ใช้งานหลัก | Hawkcast Extension Bridge (tokenless, trusted-network-only), รันด้วย `hawkcast-bridge.service` พอร์ต 8090 — ต้อง `sudo tools/setup-hawkcast-bridge-env.sh` ก่อน start ครั้งแรก (ดูหัวข้อ Hawkcast Integration) |
+| `external/hawkcast-extension/` | ใช้งานหลัก | Chrome extension (unpacked source) — **ยังไม่ commit เข้า git repo นี้** ระหว่างตัดสินใจว่าจะ vendor เข้ามาหรือเก็บแยกเป็น external component (ดูหัวข้อ Hawkcast Integration) |
 | `supabase/` | ใช้งานหลัก | PostgreSQL schema, RLS, RPC สาธารณะ, live state และ Cron cleanup (ไม่ใช่ full telemetry archive) |
 | `sailfish-inspector-extension/` | เครื่องมือวิเคราะห์ | Chrome/Edge Extension สำหรับจับ REST/WebSocket และค้นหา protocol |
 | `tools/sailfish-network-inspector.user.js` | เครื่องมือสำรอง | Userscript สำหรับจับ network จาก DevTools/หน้า SailFish |
@@ -506,49 +507,90 @@ Supabase จริงเพิ่มเข้ามา
 ## Hawkcast Integration
 
 ```text
-Hawkcast (งานสาธารณะ, เลือก Event/Heat)
+Hawkcast Website (งานสาธารณะ, เลือก Event/Heat)
         ↓
 Browser Extension (จับคู่อุปกรณ์ GPS กับนักกีฬาตาม ranking/athlete_id)
-        ↓
-Hawkcast Bridge (uvicorn, พอร์ต 8090, source: hawkcast-bridge-v2.1/)
-        ↓ POST พร้อม X-Hawkcast-Internal-Token
-POST /internal/hawkcast/ingest  (backend/app/hawkcast.py)
+        ↓  ไม่มี token (Bridge เชื่อ network position อย่างเดียว)
+Hawkcast Bridge :8090 (uvicorn, source: hawkcast-bridge-v2.1/)
+        ↓  POST พร้อม X-Hawkcast-Internal-Token (HAWKCAST_YRAT_TOKEN)
+POST /internal/hawkcast/ingest  (backend/app/hawkcast.py, HAWKCAST_INTERNAL_TOKEN)
         ↓
 Common Telemetry Pipeline (เหมือน SailFish, tag source="hawkcast")
+        ↓
+Local PostgreSQL → Firebase RTDB → Frontend
 ```
 
-- Extension เลือก Event/Heat ของ Hawkcast แล้วจับคู่อุปกรณ์ GPS กับนักกีฬาจาก ranking
-  ที่ Hawkcast ส่งมา ก่อนส่งต่อให้ Bridge
-- **Hawkcast Bridge** เป็น service แยกที่รันด้วย systemd (`hawkcast-bridge.service`,
-  `WorkingDirectory=hawkcast-bridge-v2.1/`) ฟัง `uvicorn example_main:app --port 8090`
-  แล้วยิง POST ไปที่ `HAWKCAST_YRAT_URL` (ค่า default ชี้ไป
-  `http://127.0.0.1:8000/internal/hawkcast/ingest` — พอร์ต 8000 คือ Backend เดียวกับ
-  SailFish collector) พร้อม header `HAWKCAST_YRAT_TOKEN`
-- **ห้าม publish ค่า token จริง** ของ `HAWKCAST_INTERNAL_TOKEN` / `HAWKCAST_YRAT_TOKEN`
-  ที่ไหนก็ตาม — ตรวจด้วย `hmac.compare_digest` ฝั่ง backend (`backend/app/hawkcast.py`)
-- **แก้แล้ว (fail-closed):** `hawkcast-bridge-v2.1/hawkcast_bridge.py` เดิมตรวจ token
-  แบบ `if TOKEN and received != TOKEN` — เมื่อ `HAWKCAST_BRIDGE_TOKEN` ว่าง การตรวจถูก
-  ข้ามไปทั้งหมด (accept ทุก request) ตอนนี้แก้เป็น **fail-closed**: โมดูลจะ `raise
-  RuntimeError` ทันทีตอน import ถ้า `HAWKCAST_BRIDGE_TOKEN` ว่าง (service จะ start
-  ไม่ได้เลยแทนที่จะ start แล้ว accept ทุก request แบบเดิม) และ `_check_token` เปลี่ยนเป็น
-  เทียบตรงแบบไม่มีเงื่อนไข (`received != TOKEN`) เพื่อไม่ให้กลับไปเป็นแบบเดิมได้อีกถ้ามีคน
-  แก้ guard ออกในอนาคต — ยืนยันแล้วด้วย import test ทั้งสองทาง (ไม่มี token → fail,
-  มี token → import สำเร็จ)
-- บรรทัด `Environment=` ที่ผิดรูปใน `/etc/systemd/system/hawkcast-bridge.service`
-  (bare value ไม่มี `KEY=` นำหน้า) **ยังไม่ได้แก้ในไฟล์จริง** — session นี้ไม่มี sudo/TTY
-  ให้แก้ไฟล์ระบบได้ เตรียมสคริปต์ไว้ให้ operator รันเองที่ `tools/fix-hawkcast-bridge-token.sh`
-  (`sudo tools/fix-hawkcast-bridge-token.sh`) — สคริปต์ลบบรรทัดที่ผิดรูป, generate
-  `HAWKCAST_BRIDGE_TOKEN` ใหม่แบบสุ่ม (ไม่ reuse ค่าเดิมที่ไม่แน่ใจว่ายังปลอดภัยหรือไม่),
-  เขียนเข้า systemd unit, และไม่ print ค่า token เลย ต้องรันสคริปต์นี้ + ตั้งค่า token
-  เดียวกันฝั่ง Extension ก่อนจะ start `hawkcast-bridge` ได้จริง (ตอนนี้ start ไม่ได้อยู่แล้ว
-  เพราะ fail-closed guard ด้านบน)
-- Reading จาก Hawkcast ถูก normalize แล้วเข้า pipeline เดียวกับ SailFish
-  (`pipeline.ingest_athlete(...)`, มีคอลัมน์ `source="hawkcast"`) — metadata
-  (`matches`/`races`/`teams`/`devices`) ยัง upsert ตรงไป Supabase เหมือนเดิมเพราะเป็น
-  ข้อมูล control-plane ความถี่ต่ำ ไม่ใช่ high-frequency telemetry
-- ปัจจุบัน `hawkcast-bridge.service` และ `sailfish_collector` **หยุดทำงานโดยตั้งใจ**
-  หลังเหตุการณ์ Supabase resource exhaustion — ห้าม start จนกว่าจะยืนยัน Supabase
-  กลับมาเสถียรและ retention/degraded-mode ใหม่พร้อมใช้งานจริง
+### Security model (2026-08-14 — tokenless Extension→Bridge)
+
+**Extension → Bridge เป็น tokenless โดยตั้งใจ.** เดิม Extension เก็บ
+`HAWKCAST_BRIDGE_TOKEN` ไว้ใน `chrome.storage.local` ซึ่งหมายความว่า secret จริง
+อยู่ในพื้นที่เก็บของ browser extension — เปลี่ยนมาให้ Bridge เชื่อ **ตำแหน่งบนเครือข่าย**
+แทน shared secret: **Bridge ต้องเข้าถึงได้เฉพาะจาก Tailscale/LAN ที่เชื่อถือได้เท่านั้น
+ห้ามเปิดสู่อินเทอร์เน็ตสาธารณะหรือผ่าน Tailscale Funnel เด็ดขาด** (Funnel proxy เฉพาะ
+พอร์ต 8000 ของ backend เท่านั้น ไม่เคยรวมพอร์ต 8090 — ตรวจแล้วด้วย
+`tailscale funnel status`) หาก network boundary นี้รับประกันไม่ได้ ห้ามรัน service นี้
+เพราะไม่มี authentication ชั้นแอปพลิเคชันเหลืออยู่เลยที่ endpoint เหล่านี้
+
+**Bridge → Backend ยังคง authenticated เหมือนเดิม** (`HAWKCAST_YRAT_TOKEN` ฝั่ง Bridge
+ต้องตรงกับ `HAWKCAST_INTERNAL_TOKEN` ฝั่ง backend, ตรวจด้วย `hmac.compare_digest`) —
+ด่านนี้ข้าม trust boundary จริง (จากโปรเซส Bridge ไปยัง backend ที่ถือข้อมูลการแข่งขันจริง)
+จึงยังต้องมี secret **ห้าม publish ค่า token จริงที่ไหนก็ตาม** และ **Extension ต้องไม่มีทาง
+รู้ค่า `HAWKCAST_YRAT_TOKEN`/`HAWKCAST_INTERNAL_TOKEN` เลย** (ตรวจแล้วด้วย static grep
+ทั้ง extension source และ regression test)
+
+**เพิ่มใหม่: Bridge → Backend forwarding.** เดิม `hawkcast-bridge-v2.1/hawkcast_bridge.py`
+เก็บ/cache ข้อมูลไว้ในหน่วยความจำของตัวเองเท่านั้น ไม่เคย forward อะไรไปที่ backend เลย
+แม้ systemd unit จะมี `HAWKCAST_YRAT_URL`/`HAWKCAST_YRAT_TOKEN` เตรียมไว้ก็ตาม —
+`_forward_to_yrat()` ใหม่ POST รายการ `type=gps` ที่ accept แล้วไปที่
+`HAWKCAST_YRAT_URL` พร้อม header `X-Hawkcast-Internal-Token` แบบ best-effort (fire via
+`asyncio.create_task`, ไม่บล็อก response ของ Extension, backend ล่มไม่ทำให้ ingest
+จาก Extension ล้มเหลว)
+
+### Service (systemd, EnvironmentFile model)
+
+- `hawkcast-bridge.service` รัน `uvicorn example_main:app --host <tailscale-ip> --port
+  8090` — **bind เฉพาะ tailnet interface ของเครื่องนี้เท่านั้น ไม่ใช่ `0.0.0.0`**
+  (ตรวจแล้วผ่าน `ss -lntp`/`tailscale ip -4` ก่อนตั้งค่า)
+- Secret (`HAWKCAST_YRAT_URL`/`HAWKCAST_YRAT_TOKEN`) ย้ายออกจากไฟล์ unit ที่ทุกคนอ่านได้
+  (`-rw-r--r--`) ไปอยู่ `/etc/hawkcast-bridge.env` (mode `600`, `root:root`) แล้วอ้างด้วย
+  `EnvironmentFile=` แทนการฝัง plaintext ในไฟล์ `.service`
+- ตั้งค่าด้วย `sudo tools/setup-hawkcast-bridge-env.sh` — สคริปต์อ่านค่า
+  `HAWKCAST_INTERNAL_TOKEN` ที่มีอยู่แล้วใน `backend/.env` มาเขียนซ้ำเป็น
+  `HAWKCAST_YRAT_TOKEN` ใน `/etc/hawkcast-bridge.env` (รับประกันว่าทั้งสองฝั่งตรงกันเสมอ
+  โดยไม่ต้อง copy/paste ค่าเอง และไม่ print ค่าออกมาเลย) แล้วเขียน unit ใหม่ทั้งไฟล์แบบไม่มี
+  secret ฝังอยู่
+
+```bash
+# ตั้งค่าครั้งแรก / rotate token ใหม่
+sudo tools/setup-hawkcast-bridge-env.sh
+sudo systemctl daemon-reload
+sudo systemctl restart hawkcast-bridge
+
+# สถานะ/log
+systemctl status hawkcast-bridge --no-pager
+journalctl -u hawkcast-bridge -n 100 --no-pager
+journalctl -u hawkcast-bridge -f
+
+# ตรวจ Bridge เอง (tokenless — ไม่ต้องส่ง header ใดๆ)
+curl -s http://<tailscale-ip>:8090/api/hawkcast/status | jq
+```
+
+### Troubleshooting
+
+- **401 จาก `/internal/hawkcast/ingest`**: `HAWKCAST_YRAT_TOKEN` (Bridge) กับ
+  `HAWKCAST_INTERNAL_TOKEN` (backend `.env`) ไม่ตรงกัน — รัน
+  `tools/setup-hawkcast-bridge-env.sh` ใหม่แล้ว restart ทั้งสอง service (bridge +
+  `docker compose up -d --force-recreate sailfish-collector`)
+- **422 จาก Extension ไปที่ Bridge**: รูปแบบ payload จาก Extension เปลี่ยน —
+  `/api/hawkcast/ingest` เป็น tolerant endpoint อยู่แล้ว (รับได้ทั้ง batch/single item,
+  ignore field แปลกๆ) แต่ body ต้องยังเป็น JSON object/array ที่ valid
+- **Bridge เข้าไม่ได้จาก Extension**: เช็คว่า `serverUrl` ใน Extension options ชี้ไปที่
+  tailscale IP ของเครื่องถูกต้อง (`http://<tailscale-ip>:8090/api/hawkcast/ingest`) และ
+  เครื่องที่รัน Extension อยู่ใน tailnet/LAN เดียวกันจริง
+- Reading จาก Hawkcast normalize แล้วเข้า pipeline เดียวกับ SailFish
+  (`pipeline.ingest_athlete(...)`, คอลัมน์ `source="hawkcast"`) metadata
+  (`matches`/`races`/`teams`/`devices`) upsert ผ่าน `LocalRepository` (Local PostgreSQL)
+  เหมือน SailFish ไม่ใช่ Supabase
 
 ## การเชื่อมต่อและความปลอดภัย
 
