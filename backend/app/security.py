@@ -1,110 +1,9 @@
-import ipaddress
 from collections.abc import Callable
-from functools import lru_cache
 from time import monotonic
 
-import jwt
-import httpx
-from fastapi import Depends, Header, HTTPException, Request, status
-from jwt import PyJWKClient
+from fastapi import Depends, HTTPException, Request
 
-from .config import Settings, get_settings
 from .schemas import Principal
-
-TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
-
-
-@lru_cache(maxsize=4)
-def _jwks_client(url: str) -> PyJWKClient:
-    return PyJWKClient(f"{url.rstrip('/')}/auth/v1/.well-known/jwks.json", cache_keys=True)
-
-
-def _decode_token(token: str, settings: Settings) -> dict:
-    options = {"require": ["exp", "sub"], "verify_aud": False}
-    try:
-        if settings.supabase_jwt_secret:
-            return jwt.decode(token, settings.supabase_jwt_secret, algorithms=["HS256"], options=options)
-        signing_key = _jwks_client(settings.supabase_url).get_signing_key_from_jwt(token)
-        return jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256", "ES256"],
-            options=options,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token") from exc
-
-
-async def require_principal(
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-) -> Principal:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bearer token required")
-    claims = _decode_token(authorization[7:], settings)
-    app_metadata = claims.get("app_metadata") or {}
-    # user_metadata is user-editable in Supabase and must never grant privileges.
-    role = app_metadata.get("role") or "viewer"
-    return Principal(
-        user_id=str(claims["sub"]),
-        email=claims.get("email"),
-        role=str(role),
-        claims=claims,
-    )
-
-
-async def require_admin(
-    principal: Principal = Depends(require_principal),
-    settings: Settings = Depends(get_settings),
-) -> Principal:
-    is_admin = principal.role == "admin"
-    if settings.supabase_url and settings.supabase_service_role_key:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(
-                f"{settings.supabase_url.rstrip('/')}/rest/v1/profiles",
-                params={"id": f"eq.{principal.user_id}", "select": "role", "limit": "1"},
-                headers={
-                    "apikey": settings.supabase_service_role_key,
-                    "Authorization": f"Bearer {settings.supabase_service_role_key}",
-                },
-            )
-            if response.is_success:
-                rows = response.json()
-                is_admin = bool(rows and rows[0].get("role") == "admin")
-    if not is_admin:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required")
-    principal.role = "admin"
-    return principal
-
-
-def _peer_address(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
-
-
-async def require_tailnet_source(request: Request) -> None:
-    """Restrict collector start/stop actions to requests arriving over the Tailscale network.
-
-    Sync/discover/history-import stay reachable from the public internet (see
-    planned scope), but arming or overriding a live collector remains
-    Tailscale-only since auto-arm-on-sync already covers normal operation
-    server-side. Checked via the connecting address falling in Tailscale's
-    CGNAT range (100.64.0.0/10) - this needs live verification once Tailscale
-    Funnel is enabled, since the exact header/address seen here depends on how
-    Tailscale proxies the connection to the local process.
-    """
-    address = _peer_address(request)
-    try:
-        in_tailnet = address is not None and ipaddress.ip_address(address) in TAILSCALE_CGNAT
-    except ValueError:
-        in_tailnet = False
-    if not in_tailnet:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This action requires the Tailscale-connected admin console",
-        )
 
 
 class SimpleRateLimiter:
@@ -161,8 +60,13 @@ class SimpleRateLimiter:
 def _uid_key(request: Request) -> str:
     # Set by require_uid_rate_limit_key below, from an already-verified
     # Principal - never read directly off a client-supplied header.
+    # The ip: fallback only triggers if the stash dependency was forgotten
+    # on a route; it is a coarse abuse signal, never an identity.
     uid = getattr(request.state, "rate_limit_uid", None)
-    return f"uid:{uid}" if uid else f"ip:{_peer_address(request) or 'unknown'}"
+    if uid:
+        return f"uid:{uid}"
+    host = request.client.host if request.client else "unknown"
+    return f"ip:{host}"
 
 
 def make_uid_rate_limit_dependency(auth_dependency):
@@ -236,3 +140,16 @@ public_metadata_rate_limit = SimpleRateLimiter(limit=600, window_seconds=60, key
 # clamped sample_seconds) in app/main.py, plus a longer-TTL cache
 # (archived data is immutable) in app/public.py.
 public_history_rate_limit = SimpleRateLimiter(limit=300, window_seconds=60, key_func=_global_key)
+
+# Session minting (POST /api/auth/session) is an unauthenticated oracle:
+# anyone can exchange any Firebase ID token for a backend verdict, so it
+# gets a global-bucket circuit breaker like the public endpoints (no UID
+# exists yet to key by at this point).
+auth_session_rate_limit = SimpleRateLimiter(limit=60, window_seconds=60, key_func=_global_key)
+
+# HawkCast bridge ingest (POST /internal/hawkcast/ingest) authenticates
+# with a static bearer token, not a Firebase UID. The bridge is a single
+# client sending batched calls, so a generous global bucket only guards
+# against a leaked token being used to flood the pipeline - the 1000
+# items/call cap in app/hawkcast.py remains the primary bound.
+hawkcast_ingest_rate_limit = SimpleRateLimiter(limit=120, window_seconds=60, key_func=_global_key)

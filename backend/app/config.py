@@ -113,6 +113,17 @@ class Settings(BaseSettings):
     wind_auto_ingest_token: str = ""
     wind_auto_timeout_seconds: float = 10.0
 
+    # Auto-arm monitor (old-system refactor): discovers open SailFish races
+    # and arms exactly those with live status (50). Replaces manual
+    # POST /collectors/{race}/arm and the removed auto-arm-on-sync side
+    # effect. Disabled by default; dry-run mode only logs what it WOULD
+    # arm so one full race day can be observed before enabling for real.
+    auto_arm_enabled: bool = False
+    auto_arm_dry_run: bool = True
+    auto_arm_discovery_seconds: float = 120.0
+    auto_arm_max_armed: int = 10
+    auto_arm_stagger_seconds: float = 0.5
+
     @field_validator("local_database_url", mode="after")
     @classmethod
     def default_local_database_url(cls, value: str, info: Any) -> str:

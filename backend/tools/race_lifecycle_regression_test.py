@@ -33,7 +33,6 @@ import httpx  # noqa: E402
 from app.firebase_auth import require_firebase_admin, require_firebase_user, require_race_access  # noqa: E402
 from app.main import app, lifespan  # noqa: E402
 from app.schemas import Principal  # noqa: E402
-from app.security import require_tailnet_source  # noqa: E402
 
 RUN_ID = uuid.uuid4().hex[:8]
 MATCH_CD = f"regression-match-{RUN_ID}"
@@ -57,12 +56,9 @@ def check(label: str, condition: bool, detail: str = "") -> None:
 async def main() -> None:
     app.dependency_overrides[require_firebase_admin] = lambda: ADMIN
     app.dependency_overrides[require_firebase_user] = lambda: ADMIN
-    # ARM/STOP require a Tailscale-originating request in production
-    # (require_tailnet_source, unrelated to this session's migration) -
-    # overridden here since TestClient doesn't originate from the tailnet;
-    # this test is validating local-metadata/lifecycle semantics, not the
-    # network-origin check, which is exercised separately/unchanged.
-    app.dependency_overrides[require_tailnet_source] = lambda: None
+    # NOTE: the old Tailscale-origin gate (require_tailnet_source) was
+    # removed - collector arm/stop are Firebase-admin-only now, so no
+    # network-origin override is needed here anymore.
 
     # httpx.AsyncClient + ASGITransport, not starlette's TestClient - the
     # latter drives requests through a background thread with its OWN

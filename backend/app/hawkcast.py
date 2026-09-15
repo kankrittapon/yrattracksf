@@ -5,8 +5,10 @@ import os
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
+
+from .security import hawkcast_ingest_rate_limit
 
 router = APIRouter(prefix="/internal/hawkcast", tags=["hawkcast-internal"])
 
@@ -144,7 +146,7 @@ def _normalize(item: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-@router.post("/ingest")
+@router.post("/ingest", dependencies=[Depends(hawkcast_ingest_rate_limit)])
 async def ingest_hawkcast(
     body: HawkcastBatch,
     request: Request,

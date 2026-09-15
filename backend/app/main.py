@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .archive import ArchiveManager
+from .auto_arm import AutoArmMonitor
 from .collector import CollectorManager
 from .config import get_settings
 from .firebase_auth import (
@@ -52,13 +53,13 @@ from .schemas import (
 )
 from .security import (
     authenticated_read_rate_limit,
+    auth_session_rate_limit,
     control_rate_limit,
     discover_rate_limit,
     make_uid_rate_limit_dependency,
     public_catalog_rate_limit,
     public_history_rate_limit,
     public_metadata_rate_limit,
-    require_tailnet_source,
 )
 
 # Rate-limit key stash dependencies: each wraps the SAME auth callable the
@@ -321,6 +322,14 @@ async def lifespan(app: FastAPI):
     app.state.wind_auto = WindAutoPublisher(settings, sailfish)
     await app.state.wind_auto.start()
 
+    # Auto-arm monitor (old-system refactor): arms live-status races on its
+    # own, staggered and capped. No-op unless AUTO_ARM_ENABLED=true, and
+    # dry-runs (logs only) while AUTO_ARM_DRY_RUN=true.
+    app.state.auto_arm = AutoArmMonitor(
+        settings, sailfish, app.state.collectors, local_repository
+    )
+    await app.state.auto_arm.start()
+
     # PHASE 6/10: local metadata unavailability during startup must not be
     # fatal either (mirrors the same principle Supabase degraded mode was
     # built on) - if Local PostgreSQL's pool hasn't finished connecting yet,
@@ -339,6 +348,7 @@ async def lifespan(app: FastAPI):
         app.state.bootstrap_retry_task.cancel()
         await asyncio.gather(app.state.bootstrap_retry_task, return_exceptions=True)
     await app.state.collectors.shutdown()
+    await app.state.auto_arm.shutdown()
     await app.state.wind_auto.shutdown()
     await app.state.public_visibility_sync.shutdown()
     await app.state.archive.shutdown()
@@ -359,7 +369,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -404,7 +414,7 @@ async def health_status() -> dict[str, Any]:
 # as its OWN first-party cookie (frontend/src/app/api/session/route.ts),
 # avoiding cross-site cookie/SameSite complications entirely. --
 
-@app.post("/api/auth/session")
+@app.post("/api/auth/session", dependencies=[Depends(auth_session_rate_limit)])
 async def create_session(body: CreateSessionRequest) -> dict[str, Any]:
     state = app.state.firebase
     if not state.available:
@@ -413,7 +423,7 @@ async def create_session(body: CreateSessionRequest) -> dict[str, Any]:
     return {"sessionCookie": cookie, "maxAgeSeconds": 5 * 24 * 60 * 60}
 
 
-@app.delete("/api/auth/session")
+@app.delete("/api/auth/session", dependencies=[Depends(user_uid_stash), Depends(authenticated_read_rate_limit)])
 async def delete_session(principal: Principal = Depends(require_firebase_user)) -> dict[str, Any]:
     try:
         await revoke_session(app.state.firebase, principal.user_id)
@@ -426,7 +436,7 @@ async def delete_session(principal: Principal = Depends(require_firebase_user)) 
     return {"ok": True}
 
 
-@app.get("/api/auth/me")
+@app.get("/api/auth/me", dependencies=[Depends(user_uid_stash), Depends(authenticated_read_rate_limit)])
 async def get_me(principal: Principal = Depends(require_firebase_user)) -> dict[str, Any]:
     return {"uid": principal.user_id, "email": principal.email, "role": principal.role}
 
@@ -457,18 +467,17 @@ async def sync_races(body: RaceSyncRequest, principal: Principal = Depends(requi
     waiting = [race for race in merged if str(race.get("status") or "") == "10"]
     finished = [race for race in merged if str(race.get("status") or "") == "99"]
     await _persist_races(app.state.local_repository, merged)
-    armed_codes = [str(race["raceCd"]) for race in (*active, *waiting) if race.get("raceCd")]
-    if armed_codes:
-        await asyncio.gather(*(
-            _arm_race(race_cd, principal.user_id, "auto_arm_on_sync") for race_cd in armed_codes
-        ))
+    # NOTE: sync persists race metadata only - it no longer arms collectors.
+    # Arming is owned solely by AutoArmMonitor (live status 50 only), so
+    # there is exactly one arming path to reason about and no arm-by-proxy
+    # that bypasses the control tier.
     await app.state.local_repository.audit(principal.user_id, "races.sync", None, body.match_cd)
     return {
         "items": merged,
         "active": active,
         "waiting": waiting,
         "finished": finished,
-        "armed": armed_codes,
+        "armed": [],
         "collectors": [],
         "history_imports": [],
     }
@@ -639,8 +648,8 @@ async def race_track(
     """PHASE 9/14: reads local Postgres, never Supabase - this is the
     history/replay path, decoupled from live-state publishing so a large
     query here can never add latency to the live pipeline. Auth is Firebase
-    ID token + race-scoped RTDB grant (require_race_access), not the
-    Supabase-JWT require_admin used by the SailFish control endpoints."""
+    ID token + race-scoped RTDB grant (require_race_access) - Firebase
+    verification is the single authority, there is no second network gate."""
     _validate_resolution(resolution)
     points = await app.state.pipeline.local_db.fetch_track(
         race_cd,
@@ -1070,7 +1079,7 @@ async def get_collector(race_cd: str, principal: Principal = Depends(require_fir
 @app.post(
     "/collectors/{race_cd}/arm",
     response_model=CollectorStatus,
-    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)],
 )
 async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_firebase_admin)):
     return await _arm_race(race_cd, principal.user_id, body.reason)
@@ -1079,7 +1088,7 @@ async def arm_collector(race_cd: str, body: ArmRequest, principal: Principal = D
 @app.post(
     "/collectors/{race_cd}/start-override",
     response_model=CollectorStatus,
-    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)],
 )
 async def start_override(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
@@ -1092,7 +1101,7 @@ async def start_override(race_cd: str, body: OverrideRequest, principal: Princip
 @app.post(
     "/collectors/{race_cd}/stop",
     response_model=CollectorStatus,
-    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)],
 )
 async def stop_collector(race_cd: str, body: OverrideRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.collectors.get(race_cd)
@@ -1108,7 +1117,7 @@ async def stop_collector(race_cd: str, body: OverrideRequest, principal: Princip
 @app.post(
     "/collectors/{race_cd}/retry",
     response_model=CollectorStatus,
-    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit), Depends(require_tailnet_source)],
+    dependencies=[Depends(admin_uid_stash), Depends(control_rate_limit)],
 )
 async def retry_collector(race_cd: str, body: ArmRequest, principal: Principal = Depends(require_firebase_admin)):
     collector = app.state.collectors.get_or_create(race_cd)

@@ -64,7 +64,9 @@ async def test_arm_race_updates_collection_enabled_and_arms_collector() -> None:
     assert app.state.local_repository.audits[0] == ("user-1", "collector.arm", "race-1", "test reason")
 
 
-async def test_sync_races_auto_arms_waiting_and_active_but_not_finished() -> None:
+async def test_sync_races_persists_without_arming() -> None:
+    # Arming moved out of sync entirely (AutoArmMonitor owns it now):
+    # sync persists metadata and reports status groups but arms nothing.
     app.state.local_repository = FakeRepository()
     app.state.collectors = FakeCollectorManager()
     app.state.sailfish = FakeSailfish([
@@ -76,9 +78,9 @@ async def test_sync_races_auto_arms_waiting_and_active_but_not_finished() -> Non
 
     body = await sync_races(RaceSyncRequest(match_cd="m1" * 8), principal)
 
-    assert set(body["armed"]) == {"waiting-race", "active-race"}
-    assert set(app.state.collectors.collectors) == {"waiting-race", "active-race"}
-    assert all(c.armed for c in app.state.collectors.collectors.values())
+    assert body["armed"] == []
+    assert app.state.collectors.collectors == {}
+    assert {race["raceCd"] for race in body["items"]} == {"waiting-race", "active-race", "finished-race"}
 
 
 def _archived_race_row(**overrides):
