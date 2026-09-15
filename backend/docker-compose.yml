@@ -24,6 +24,21 @@ services:
     volumes:
       - sailfish_archive_data:/var/lib/postgresql/data
 
+  # Cloudflare Tunnel sidecar (replaces `tailscale serve` for inbound).
+  # Ingress rules (public hostname -> http://localhost:8000, /internal/*
+  # blocked) live in the Cloudflare dashboard, not here - this container
+  # only carries packets. network_mode: host so its localhost IS the
+  # host's loopback where uvicorn listens. Token via env (see .env),
+  # never baked into the image or committed to git (.env is gitignored).
+  sailfish-cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: sailfish_cloudflared
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    command: ["tunnel", "--no-autoupdate", "run"]
+
 volumes:
   sailfish_tokens:
   sailfish_archive_data:
