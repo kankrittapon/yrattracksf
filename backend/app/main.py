@@ -36,6 +36,7 @@ from .sailfish import SailfishClient
 from .telemetry_pipeline import TelemetryPipeline
 from .hawkcast_lifecycle import HawkcastLifecycleMonitor
 from .tracker import TrackerMonitor
+from .wind_auto import WindAutoPublisher
 from .schemas import (
     ArmRequest,
     CollectorStatus,
@@ -315,6 +316,11 @@ async def lifespan(app: FastAPI):
         on_finished=_on_race_finished, legacy_repository=legacy_repository,
     )
 
+    # Wind-auto publisher (wind-frontend system): independent from the
+    # collector/arm pipeline above. No-op unless WIND_AUTO_ENABLED=true.
+    app.state.wind_auto = WindAutoPublisher(settings, sailfish)
+    await app.state.wind_auto.start()
+
     # PHASE 6/10: local metadata unavailability during startup must not be
     # fatal either (mirrors the same principle Supabase degraded mode was
     # built on) - if Local PostgreSQL's pool hasn't finished connecting yet,
@@ -333,6 +339,7 @@ async def lifespan(app: FastAPI):
         app.state.bootstrap_retry_task.cancel()
         await asyncio.gather(app.state.bootstrap_retry_task, return_exceptions=True)
     await app.state.collectors.shutdown()
+    await app.state.wind_auto.shutdown()
     await app.state.public_visibility_sync.shutdown()
     await app.state.archive.shutdown()
     await app.state.tracker_monitor.shutdown()

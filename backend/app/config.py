@@ -97,6 +97,22 @@ class Settings(BaseSettings):
     local_bootstrap_retry_min_seconds: float = 1.0
     local_bootstrap_retry_max_seconds: float = 30.0
 
+    # Wind-auto publisher (wind-frontend system): polls SailFish snapshots
+    # directly for wind-buoy instruments and POSTs readings to the Google
+    # Apps Script doPost() endpoint. Fully independent from the collector/
+    # arm pipeline - no DB, Firebase, or Supabase involvement. Disabled by
+    # default; enable only after the Apps Script side is deployed and the
+    # exec URL + ingest token below are set.
+    wind_auto_enabled: bool = False
+    wind_auto_discovery_seconds: float = 300.0
+    wind_auto_poll_seconds: float = 10.0
+    wind_auto_fresh_seconds: int = 60
+    wind_auto_stale_seconds: int = 120
+    wind_auto_post_interval_seconds: float = 30.0
+    wind_auto_exec_url: str = ""
+    wind_auto_ingest_token: str = ""
+    wind_auto_timeout_seconds: float = 10.0
+
     @field_validator("local_database_url", mode="after")
     @classmethod
     def default_local_database_url(cls, value: str, info: Any) -> str:
