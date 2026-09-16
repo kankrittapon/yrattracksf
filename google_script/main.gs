@@ -85,25 +85,16 @@ function getWindData(mode) {
 }
 
 /**
- * ฟังก์ชันสำหรับล้างข้อมูลในชีต "การตอบแบบฟอร์ม 1" ทุกวัน
+ * เดิม: ล้างข้อมูลในชีต "การตอบแบบฟอร์ม 1" ทุกวัน (ตอนยังเก็บผ่าน Google
+ * Forms) — เลิกใช้ trigger นี้แล้ว (ดู clearResponses48h/clearRawNow ใน
+ * wind_ingest.gs แทน) แต่ "เก็บฟังก์ชันไว้เฉยๆ ไม่ลบ" เผื่อยังมี trigger
+ * เก่าเรียกชื่อนี้อยู่ - ถ้าลบฟังก์ชันไปเลย trigger เก่าจะ error "function
+ * not found" ทุกวันแทน ให้ delegate ไปเรียก clearRawRows_() (จาก
+ * wind_ingest.gs, namespace เดียวกัน) ซึ่งใช้ clearContent() ที่ไม่มีปัญหา
+ * "cannot delete all non-frozen rows" แทน deleteRows() ตัวเดิมที่เคยพัง
+ * (ดู commit fix clearRawNow) — ถ้าคุณลบ trigger เก่าไปแล้วจริงๆ ฟังก์ชัน
+ * นี้จะไม่ถูกเรียกอีกเลย ไม่มีผลอะไร
  */
 function clearDailyResponses() {
-  const sheetName = "การตอบแบบฟอร์ม 1";
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(sheetName);
-  
-  if (!sheet) {
-    console.error("ไม่พบแผ่นงานชื่อ: " + sheetName);
-    return;
-  }
-
-  const lastRow = sheet.getLastRow();
-  
-  // ตรวจสอบว่ามีข้อมูลนอกจากหัวตาราง (แถวที่ 1) หรือไม่
-  if (lastRow > 1) {
-    // ลบตั้งแต่แถวที่ 2 จนถึงแถวสุดท้าย
-    // การใช้ deleteRows สำคัญมากสำหรับ Google Forms เพื่อไม่ให้ข้อมูลใหม่ไปโผล่แถวล่างสุดที่เคยมีข้อมูลเดิม
-    sheet.deleteRows(2, lastRow - 1);
-    console.log("ล้างข้อมูลใน " + sheetName + " เรียบร้อยแล้ว");
-  }
+  clearRawRows_();
 }
