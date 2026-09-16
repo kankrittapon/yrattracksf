@@ -89,10 +89,14 @@ function buildSheet_(ss, mode) {
 
   // --- A2: ดึงข้อมูลดิบของวันนี้ 15 แถวล่าสุด เรียงใหม่สุดขึ้นบน ---
   // ทุ่นเดียวใช้ทั้งสนาม - ไม่ filter ตามอะไรอีกแล้ว
+  // ช่วงเริ่มที่ A2:E (ข้าม header แถว 1 ไปเลย) + header param เป็น 0 —
+  // ห้ามใช้ A:E (ทั้งคอลัมน์รวม header) เพราะตอนชีตดิบมีข้อมูลน้อย/ไม่มีเลย
+  // Google Sheets เดาประเภทคอลัมน์ A ผิด แล้ว WHERE A >= date ไม่กรอง
+  // header row ("ประทับเวลา") ออก จนโผล่มาเป็นแถวข้อมูลปลอม
   const dataFormula =
-    "=IFERROR(QUERY('" + RAW_SHEET_NAME + "'!A:E," +
+    "=IFERROR(QUERY('" + RAW_SHEET_NAME + "'!A2:E," +
     "\"SELECT A, B, D, E WHERE A >= date '\"&TEXT(TODAY(),\"yyyy-mm-dd\")&\"'" +
-    " ORDER BY A DESC LIMIT 15 FORMAT A 'HH:mm'\",1),\"\")";
+    " ORDER BY A DESC LIMIT 15 FORMAT A 'HH:mm'\",0),\"\")";
   sheet.getRange("A2").setFormula(dataFormula);
   // บังคับฟอร์แมตเวลาที่คอลัมน์ A ฝั่งแสดงผล — พึ่ง QUERY ... FORMAT อย่างเดียว
   // ไม่ได้ (เคยหลุดเป็น serial เช่น 46280.94336 ในชีตสร้างใหม่) ล็อกฟอร์แมตเซลล์ทับ
