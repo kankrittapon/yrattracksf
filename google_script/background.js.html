@@ -20,7 +20,7 @@
     // อัปเดต UI ของปุ่มโหมด
     const buttons = document.querySelectorAll('.mode-link');
     buttons.forEach(btn => {
-      btn.classList.toggle('active', btn.innerText === mode);
+      btn.classList.toggle('active', btn.dataset.mode === mode);
     });
 
     // แสดงตัวโหลดเฉพาะตอนเปลี่ยนโหมดมือ (เพื่อให้ดูชัดเจน)

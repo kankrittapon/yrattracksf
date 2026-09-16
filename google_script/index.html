@@ -55,16 +55,19 @@
   <p class="text-muted small mb-3">ทุ่นลมทุ่นเดียวใช้ร่วมกันทั้งสนาม — ไม่มีการแยกตามประเภทเรือ</p>
 
   <!-- Mode Selector -->
+  <!-- ชื่อปุ่มตั้งใจไม่ใช้คำว่า "Realtime" เฉยๆ เพราะทุกโหมดคือค่าเฉลี่ย
+       ย้อนหลัง (แค่คนละหน้าต่างเวลา) ไม่มีโหมดไหนเป็นค่าสด ณ วินาทีนั้นจริงๆ
+       เพื่อไม่ให้ขัดกับตัวเลข "เฉลี่ยทุก X นาที" ที่โชว์อยู่ข้างล่าง -->
   <div class="d-flex justify-content-center mb-4">
     <ul class="nav nav-pills" id="modeSelector">
       <li class="nav-item">
-        <button class="nav-link active mode-link" onclick="changeMode('Realtime')">Realtime</button>
+        <button class="nav-link active mode-link" data-mode="Realtime" onclick="changeMode('Realtime')">5 นาทีล่าสุด</button>
       </li>
       <li class="nav-item">
-        <button class="nav-link mode-link" onclick="changeMode('3min Data')">3min Data</button>
+        <button class="nav-link mode-link" data-mode="3min Data" onclick="changeMode('3min Data')">9 นาทีล่าสุด</button>
       </li>
       <li class="nav-item">
-        <button class="nav-link mode-link" onclick="changeMode('5min Data')">5min Data</button>
+        <button class="nav-link mode-link" data-mode="5min Data" onclick="changeMode('5min Data')">15 นาทีล่าสุด</button>
       </li>
     </ul>
   </div>
