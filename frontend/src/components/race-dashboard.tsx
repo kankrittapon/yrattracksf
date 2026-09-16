@@ -41,7 +41,7 @@ const titles: Record<Section, [string, string]> = {
   live: ["การแข่งขันสด", "ตำแหน่ง ลม และผลงานของนักกีฬาแบบวินาทีต่อวินาที"],
   history: ["ผลการแข่งขันย้อนหลัง", "เลือกดูและเล่นข้อมูลการแข่งขันที่ผ่านมา"],
   compare: ["เปรียบเทียบนักกีฬา", "เปรียบเทียบเส้นทาง ความเร็ว และมุมเทียบลม"],
-  control: ["ควบคุมการเก็บข้อมูล", "เริ่ม หยุด และตรวจการเก็บข้อมูลผ่าน Tailscale"],
+  control: ["ควบคุมการเก็บข้อมูล", "เริ่ม หยุด และตรวจการเก็บข้อมูลผ่าน Cloudflare Tunnel"],
   quality: ["ตรวจสอบคุณภาพข้อมูล", "ตรวจข้อมูลล่าช้า ข้อมูลขาด และปัญหาการเชื่อมต่อ"],
   settings: ["เผยแพร่สู่สาธารณะ", "เปิด/ปิดการเผยแพร่รายการแข่งขันและประเภทเรือให้บุคคลทั่วไปดู"],
 };
@@ -517,7 +517,7 @@ function MatchControlWorkspace() {
       }}
     />}
     <section className="panel match-toolbar">
-      <div className="control-lock"><LockKeyhole/><div><b>ควบคุมผ่าน TAILSCALE</b><span>เลือกรายการแข่งขันก่อน แล้วจัดการแต่ละรอบแยกกัน</span></div></div>
+      <div className="control-lock"><LockKeyhole/><div><b>ควบคุมผ่าน CLOUDFLARE TUNNEL</b><span>เลือกรายการแข่งขันก่อน แล้วจัดการแต่ละรอบแยกกัน</span></div></div>
       {!isAdmin && <div className="role-notice"><ShieldCheck/> เฉพาะผู้ดูแลระบบ (admin) เท่านั้นที่สั่งเริ่ม/หยุดการเก็บข้อมูลได้ — บัญชีนี้ดูสถานะได้อย่างเดียว</div>}
       <div className="match-picker-row">
         <label>รายการแข่งขัน<select value={matchCd} onChange={(event) => setMatchCd(event.target.value)}>
@@ -843,7 +843,7 @@ function UsageGuide({isAdmin}: {isAdmin: boolean}) {
         <li><b>การ์ดตัวเลขสามช่อง</b> — จำนวนนักกีฬาที่ข้อมูลยังสดอยู่ (ไม่เกิน 5 วินาที), จำนวนข้อความที่รับมาทั้งหมดจาก SailFish และจำนวนครั้งที่เชื่อมต่อใหม่, สถานะรอบตามที่ SailFish รายงาน</li>
         <li><b>การ์ดลมจากทุ่นหลัก</b> — เข็มทิศแสดงทิศทางที่ลมพัดมา ความเร็วลมล่าสุด และเวลาที่อัปเดต</li>
         <li><b>ตารางข้อมูลนักกีฬาล่าสุด</b> — แสดง 7 คนแรก พร้อมทิศทาง มุมเทียบลม และ VMC ถ้ามีมากกว่านั้นกด “ดูนักกีฬาทั้งหมด” เพื่อไปหน้าการแข่งขันสด</li>
-        <li><b>สถานะระบบเก็บข้อมูล</b> — เช็คว่าการควบคุมผ่าน Tailscale ปกติไหม ช่องรับข้อมูลสดเชื่อมต่ออยู่ไหม ข้อมูลล่าสุดมาเมื่อไหร่ และการแปลข้อมูล (decoder) มีปัญหาหรือไม่ ใช้หน้านี้เป็นจุดแรกในการเช็คสุขภาพระบบก่อนแข่งเสมอ</li>
+        <li><b>สถานะระบบเก็บข้อมูล</b> — เช็คว่าการควบคุมผ่าน Cloudflare Tunnel ปกติไหม ช่องรับข้อมูลสดเชื่อมต่ออยู่ไหม ข้อมูลล่าสุดมาเมื่อไหร่ และการแปลข้อมูล (decoder) มีปัญหาหรือไม่ ใช้หน้านี้เป็นจุดแรกในการเช็คสุขภาพระบบก่อนแข่งเสมอ</li>
       </ul>
     </GuideSection>
 
@@ -881,7 +881,7 @@ function UsageGuide({isAdmin}: {isAdmin: boolean}) {
     </GuideSection>
 
     {isAdmin && <GuideSection icon={<SlidersHorizontal/>} title="5. ควบคุมการเก็บข้อมูล (Control) — เฉพาะผู้ดูแล">
-      <p>หน้านี้ควบคุมว่าระบบจะเริ่ม/หยุดเก็บข้อมูลจาก SailFish ของแต่ละรอบเมื่อไหร่ ทำงานผ่านเครื่องเก็บข้อมูล (ai-brain) ที่เชื่อมต่อผ่าน Tailscale เท่านั้น</p>
+      <p>หน้านี้ควบคุมว่าระบบจะเริ่ม/หยุดเก็บข้อมูลจาก SailFish ของแต่ละรอบเมื่อไหร่ ทำงานผ่านเครื่องเก็บข้อมูล (ai-brain) ที่เชื่อมต่อผ่าน Cloudflare Tunnel</p>
       <ul>
         <li><b>โหลดรายการจาก SailFish</b> — ดึงรายชื่อการแข่งขันทั้งหมดในบัญชี SailFish มาแสดง</li>
         <li><b>โหลดประเภทและรอบ</b> — ดึงประเภทเรือและทุกรอบของรายการที่เลือกไว้</li>
@@ -961,7 +961,7 @@ function Overview({race, collector, wind, athletes, liveCount, teamMap}: {
         <section className="panel health-panel">
           <PanelTitle icon={<ShieldCheck/>} title="สถานะระบบเก็บข้อมูล" meta={null}/>
           <div className="health-list">
-            <HealthRow label="การควบคุมผ่าน Tailscale" ok={true} value="ส่วนตัว"/>
+            <HealthRow label="การควบคุมผ่าน Cloudflare Tunnel" ok={true} value="ต้องยืนยันตัวตนแอดมิน"/>
             <HealthRow label="ช่องรับข้อมูลสด" ok={Boolean(collector?.websocket_connected)} value={collector?.websocket_connected ? "เชื่อมต่อแล้ว" : "ไม่ได้เชื่อมต่อ"}/>
             <HealthRow label="ข้อมูลล่าสุด" ok={freshness(collector?.last_message_at).className === "live"} value={bangkokDateTime(collector?.last_message_at)}/>
             <HealthRow label="การแปลข้อมูล" ok={!collector?.last_error} value={collector?.last_error ? "ต้องตรวจสอบ" : "พร้อมใช้งาน"}/>
@@ -1401,8 +1401,8 @@ function EmptyState() {
   const statusText = backendStatus === "checking"
     ? "กำลังตรวจการเชื่อมต่อ…"
     : backendStatus === "online"
-      ? "เชื่อมต่อผ่าน Tailscale แล้ว"
-      : "เชื่อมต่อไม่ได้ — ตรวจว่าอุปกรณ์เปิด Tailscale";
+      ? "เชื่อมต่อกับเครื่องเก็บข้อมูลแล้ว"
+      : "เชื่อมต่อไม่ได้ — ตรวจว่าเครื่องเก็บข้อมูล (ai-brain) และ Cloudflare Tunnel ยังทำงานอยู่";
 
   return (
     <div className="empty-state">

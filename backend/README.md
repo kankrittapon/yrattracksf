@@ -27,19 +27,29 @@ docker compose logs -f sailfish-collector
 Container bind Uvicorn ที่ `127.0.0.1:8000` ผ่าน host network เพื่อไม่เปิดพอร์ต
 บน LAN/public interface
 
-## Tailscale Serve
+## Cloudflare Tunnel (ingress)
 
-บน `ai-brain`:
+เดิมใช้ `tailscale serve` (tailnet-only) — ย้ายมา Cloudflare Tunnel แล้ว เพราะ
+ต้องการให้ backend เข้าถึงได้จากอินเทอร์เน็ตสาธารณะ (Vercel frontend ไม่ได้อยู่ใน
+tailnet) โดยพึ่ง Firebase admin auth เป็นชั้นป้องกันแทนการจำกัดเครือข่าย
+
+บน `ai-brain` — service `sailfish-cloudflared` ใน `docker-compose.yml` จัดการให้
+อัตโนมัติ (แค่ต้องตั้ง `CLOUDFLARE_TUNNEL_TOKEN` ใน `.env` ให้ถูก):
 
 ```bash
-sudo tailscale serve --bg localhost:8000
-tailscale serve status
+docker compose up -d sailfish-cloudflared
+docker compose logs sailfish-cloudflared   # หา "Updated to new configuration"
 ```
 
-จากนั้นใช้ URL HTTPS ที่ Tailscale แสดงเป็น `NEXT_PUBLIC_CONTROL_API_URL` บน
-Vercel ห้ามใช้ Funnel เพราะ Funnel เปิด service สู่อินเทอร์เน็ต
+Public Hostname route (hostname → `http://localhost:8000`) ตั้งอยู่ใน Cloudflare
+Zero Trust dashboard ไม่ใช่ในโค้ด/compose file — เช็ค/แก้ตรงนั้น ไม่ใช่ในเครื่องนี้
 
-กำหนด Tailnet grants/ACL ให้เฉพาะกลุ่มผู้ดูแลเข้าถึง `ai-brain:443`
+จากนั้นใช้ hostname ที่ตั้งไว้เป็น `NEXT_PUBLIC_CONTROL_API_URL` บน Vercel
+
+**Tailscale ยังรันอยู่บนเครื่องนี้และห้ามปิด/ถอด** — ใช้สำหรับ SSH/remote access
+ของ `ai-brain` เองและ service อื่นที่ไม่เกี่ยวกับ backend นี้ (เช่น `hermes-research`
+บนพอร์ต 8100) เช็คแล้วว่า `tailscale serve`/`tailscale funnel` ไม่ได้ proxy พอร์ต
+8000 อีกต่อไป (`tailscale serve status` / `tailscale funnel status`)
 
 ## Admin authorization
 
@@ -65,5 +75,5 @@ endpoint ออก token เพื่อทำ refresh อัตโนมัต�
 ```bash
 curl http://127.0.0.1:8000/health
 docker inspect --format '{{json .State.Health}}' sailfish_collector
-tailscale serve status --json
+docker compose logs sailfish-cloudflared --tail=50
 ```

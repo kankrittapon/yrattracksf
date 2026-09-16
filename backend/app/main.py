@@ -411,9 +411,10 @@ async def health_status() -> dict[str, Any]:
 
 # -- PHASE 3: Firebase session cookie issuance/revocation. The cookie value
 # itself is returned in the JSON body, not set as a Set-Cookie header here -
-# the frontend (a different domain, reached via Tailscale Funnel) sets it
-# as its OWN first-party cookie (frontend/src/app/api/session/route.ts),
-# avoiding cross-site cookie/SameSite complications entirely. --
+# the frontend (a different domain than this backend, which is reached via
+# a Cloudflare Tunnel) sets it as its OWN first-party cookie
+# (frontend/src/app/api/session/route.ts), avoiding cross-site
+# cookie/SameSite complications entirely. --
 
 @app.post("/api/auth/session", dependencies=[Depends(auth_session_rate_limit)])
 async def create_session(body: CreateSessionRequest) -> dict[str, Any]:
@@ -560,10 +561,10 @@ async def public_catalog() -> dict[str, Any]:
     """Local-PostgreSQL-backed replacement for the legacy Supabase RPC
     get_public_race_catalog - see app/public.py for the ported visibility
     semantics. Cached briefly (catalog_cache) - the real defense against
-    concurrent anonymous traffic (which Tailscale Funnel collapses onto
-    one address, see security.py's _global_key) is this cache turning many
-    browser-side requests into ~1 Postgres query per TTL window, not the
-    rate limiter, which is sized as a coarse circuit breaker on top."""
+    concurrent anonymous traffic (which the ingress tunnel may collapse
+    onto one address, see security.py's _global_key) is this cache turning
+    many browser-side requests into ~1 Postgres query per TTL window, not
+    the rate limiter, which is sized as a coarse circuit breaker on top."""
     cached = catalog_cache.get("catalog")
     if cached is not CACHE_MISS:
         return cached

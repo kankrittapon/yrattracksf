@@ -14,10 +14,10 @@ pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Lo
                                อ่านข้อมูลสด/ย้อนหลัง (live/metadata เท่านั้น)
 ผู้ชมและสมาชิก ───────────────→ Vercel Frontend ───────────────→ Supabase
                                       │                            ↑
-                                      │ คำสั่ง Admin               │ live state + metadata
-                                      │ (Browser ต้องต่อ Tailscale) │ (ไม่ใช่ telemetry เต็มรูปแบบ)
+                                      │ คำสั่ง Admin (Firebase       │ live state + metadata
+                                      │ admin auth ต่อ request)      │ (ไม่ใช่ telemetry เต็มรูปแบบ)
                                       ↓                            │
-                             Tailscale Serve HTTPS                 │
+                            Cloudflare Tunnel HTTPS                │
                                       ↓                            │
                               ai-brain FastAPI (container: sailfish_collector) ─┘
                                       │        │
@@ -39,10 +39,16 @@ pipeline (SailFish + Hawkcast ผ่าน pipeline เดียวกัน, Lo
 
 - Frontend อ่านข้อมูลจาก Supabase โดยตรง (live state ปัจจุบัน + metadata เท่านั้น ไม่ใช่ telemetry
   แบบละเอียดทุก packet อีกต่อไป)
-- คำสั่งควบคุมถูกส่งจาก Browser ของ Admin ไป `ai-brain` ผ่าน Tailscale
+- คำสั่งควบคุมถูกส่งจาก Browser ของ Admin ไป `ai-brain` ผ่าน Cloudflare Tunnel (เดิมผ่าน
+  Tailscale Serve - ย้ายมา Cloudflare Tunnel แล้ว ดูหัวข้อ "Cloudflare Tunnel (production
+  proxy path)" ด้านล่าง) — ความเป็นส่วนตัวตอนนี้มาจาก Firebase admin auth ที่เช็คทุก request
+  ควบคุม ไม่ใช่จากการจำกัดเครือข่ายแบบ tailnet-only เหมือนเดิมอีกต่อไป
 - Vercel Server ไม่ได้เชื่อมเข้า private network และไม่ได้เรียก Backend แทน Browser และไม่มีการ
   deploy/รัน Frontend บน `ai-brain` เลย — production Frontend อยู่บน Vercel เท่านั้น
-- Backend ติดต่อ SailFish และ Supabase แบบขาออก และไม่เปิดพอร์ตสู่อินเทอร์เน็ต
+- Backend ติดต่อ SailFish และ Supabase แบบขาออก และไม่เปิด listening port ให้เข้าถึงตรงๆ จาก
+  อินเทอร์เน็ต (uvicorn bind `127.0.0.1` เท่านั้น) — Cloudflare Tunnel เป็นการเชื่อมต่อขาออกจาก
+  `ai-brain` ไปหา Cloudflare เหมือนเดิม แต่ผลคือตอนนี้ backend เข้าถึงได้จากอินเทอร์เน็ตสาธารณะ
+  ผ่าน hostname ที่ตั้งไว้ (ต่างจาก Tailscale Serve เดิมที่จำกัดแค่ tailnet)
 - Container ชื่อ `sailfish_collector` (ตาม `docker-compose.yml`) รันกระบวนการ Backend
   ทั้งหมด ไม่ใช่แค่ตัวเก็บ SailFish อีกต่อไป — ชื่อ container เป็นชื่อประวัติศาสตร์ที่ยังไม่ได้
   เปลี่ยน เพราะระบบตอนนี้รวมทั้ง SailFish collector, Hawkcast ingest, telemetry pipeline,
@@ -819,24 +825,34 @@ migration that can't be safely completed without dashboard access.
 - Frontend ใช้เฉพาะ publishable/anon key
 - หน้า Public ใช้ Security Definer RPC ที่คืนข้อมูลแบบตัดพิกัดและข้อมูลลับแล้ว
 
-### Tailscale Funnel (production proxy path)
+### Cloudflare Tunnel (production proxy path)
 
-- Production frontend (Vercel) เรียก Backend ผ่าน **Tailscale Funnel**:
-  `Browser → Vercel → https://ai-brain.tail7e6889.ts.net → tailscaled → 127.0.0.1:8000 (uvicorn)`
-- ตรวจสอบด้วย `tailscale serve status` บน `ai-brain`
-- Backend bind เฉพาะ `127.0.0.1:8000` — เข้าถึงจากนอกเครื่องได้ทางเดียวคือผ่าน Funnel
+- Production frontend (Vercel) เรียก Backend ผ่าน **Cloudflare Tunnel**
+  (`sailfish-cloudflared` sidecar ใน `backend/docker-compose.yml`):
+  `Browser → Vercel → https://<hostname ที่ตั้งไว้ใน Cloudflare dashboard> → cloudflared → 127.0.0.1:8000 (uvicorn)`
+  — เดิมเส้นทางนี้เป็น Tailscale Funnel มาก่อน ย้ายมา Cloudflare Tunnel แล้ว (การ
+  map hostname → service อยู่ใน Cloudflare Zero Trust dashboard ไม่ใช่ในโค้ด)
+- ตรวจสอบ ingress ปัจจุบันได้จาก log ของ container `sailfish_cloudflared`
+  (`docker compose logs sailfish-cloudflared`) — จะเห็นบรรทัด "Updated to new
+  configuration" พร้อม hostname → service ที่ตั้งไว้จริง
+- Backend bind เฉพาะ `127.0.0.1:8000` — เข้าถึงจากนอกเครื่องได้ทางเดียวคือผ่าน Tunnel
+  (`network_mode: host` ทำให้ `cloudflared` เห็น `localhost` เดียวกับที่ uvicorn ฟังอยู่)
 - uvicorn รันด้วย `--proxy-headers` (ดู `backend/Dockerfile`) ซึ่งค่า default ของ
   `forwarded_allow_ips` คือ `127.0.0.1` เท่านั้น — trust `X-Forwarded-For` ก็ต่อเมื่อ
-  connection ต้นทางมาจาก loopback (คือ tailscaled เอง) จึงไม่ได้เปิดให้ client
+  connection ต้นทางมาจาก loopback (คือ `cloudflared` เอง) จึงไม่ได้เปิดให้ client
   ปลอมค่า header นี้ได้จากภายนอก
-- **สำคัญ**: ยืนยันแล้ว (ผ่าน debug endpoint ชั่วคราวระหว่างตรวจสอบ) ว่า Tailscale
-  Funnel **ไม่ได้ forward IP จริงของ browser ปลายทาง** มาให้ — ค่าที่ backend เห็นใน
-  `request.client.host`/`X-Forwarded-For` เป็น tailnet address ของ hop ที่ proxy
-  connection เข้ามา ซึ่ง**ผู้ใช้หลายคนจากภายนอก tailnet อาจเห็นเป็นค่าเดียวกันได้**
-  ดังนั้น IP address จึงใช้แยกตัวตนผู้ใช้จริงไม่ได้ (ดูหัวข้อ Rate limiting ด้านล่าง)
-- Browser ของ Admin ไม่จำเป็นต้องอยู่ใน Tailnet อีกต่อไปสำหรับ endpoint ทั่วไป —
-  เฉพาะ ARM/STOP/Override ที่ยังบังคับ `require_tailnet_source` (แหล่งที่มาต้องอยู่ใน
-  CGNAT range `100.64.0.0/10`)
+- **หมายเหตุ (สืบทอดจากยุค Tailscale Funnel)**: ตอนใช้ Tailscale Funnel เคยยืนยันแล้วว่า
+  Funnel **ไม่ forward IP จริงของ browser ปลายทาง** มาให้ (ผู้ใช้หลายคนเห็นเป็น IP
+  เดียวกัน) ทำให้ IP-based rate limiting ใช้แยกตัวตนผู้ใช้จริงไม่ได้ (ดูหัวข้อ Rate
+  limiting ด้านล่าง) — ยังไม่ได้ตรวจซ้ำแบบ live ว่า Cloudflare Tunnel มีพฤติกรรม
+  เดียวกันหรือเปล่า (โดยปกติ Cloudflare จะ forward IP จริงผ่าน `Cf-Connecting-Ip`/
+  `X-Forwarded-For` ต่างจาก Funnel) โค้ด rate limiter เลยยังคง key แบบ global ไว้
+  อย่างระมัดระวังจนกว่าจะยืนยันซ้ำ (ดู `backend/app/security.py`)
+- `require_tailnet_source` (เคยบังคับ ARM/STOP/Override ต้องมาจาก CGNAT range
+  `100.64.0.0/10`) **ถูกเอาออกจากโค้ดไปแล้วทั้งหมด** (ดู `test_tailnet_gate_is_fully_
+  removed` ใน `backend/tests/test_security.py`) — ตอนนี้ทุก endpoint ควบคุมพึ่ง
+  Firebase admin auth (`require_firebase_admin`) เป็นชั้นป้องกันเดียว ไม่มีการเช็ค
+  แหล่งที่มาเครือข่ายแล้ว
 - URL ของ Backend ถูกใส่ใน `NEXT_PUBLIC_CONTROL_API_URL`
 
 ### Rate limiting
@@ -1051,7 +1067,7 @@ Supabase ต้องเปิด extension `pg_cron` ก่อนรัน clea
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | URL ของ Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | publishable/anon key สำหรับ Browser |
-| `NEXT_PUBLIC_CONTROL_API_URL` | Tailscale Serve HTTPS URL ของ `ai-brain` |
+| `NEXT_PUBLIC_CONTROL_API_URL` | Cloudflare Tunnel HTTPS URL ของ `ai-brain` (เดิมเป็น Tailscale Serve URL) |
 | `NEXT_PUBLIC_APP_NAME` | ชื่อแอป |
 | `NEXT_PUBLIC_FIREBASE_API_KEY` | **PUBLIC** Firebase Web SDK config — ปลอดภัยที่จะ expose ใน browser bundle |
 | `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | **PUBLIC** `tracker-e732d.firebaseapp.com` |
@@ -1080,13 +1096,16 @@ docker compose logs -f sailfish-collector
 curl http://127.0.0.1:8000/health
 ```
 
-ตั้ง Tailscale Serve:
+ตั้ง Cloudflare Tunnel (แทน Tailscale Serve เดิม):
 
-```bash
-sudo tailscale set --operator="$USER"
-tailscale serve --bg http://127.0.0.1:8000
-tailscale serve status
-```
+1. สร้าง Tunnel ใน Cloudflare Zero Trust dashboard, เพิ่ม Public Hostname route
+   ชี้ไปที่ `http://localhost:8000` (ดู `backend/docker-compose.yml`'s
+   `sailfish-cloudflared` service comment)
+2. ใส่ connector token ที่ได้ลง `.env` เป็น `CLOUDFLARE_TUNNEL_TOKEN`
+3. `docker compose up -d sailfish-cloudflared` (มากับ `docker compose up -d --build`
+   ข้างบนอยู่แล้วถ้า service นี้อยู่ใน compose file)
+4. ตรวจสอบด้วย `docker compose logs sailfish-cloudflared` (หา "Updated to new
+   configuration") หรือ `curl https://<hostname ที่ตั้งไว้>/health`
 
 Docker ใช้ `network_mode: host`, Uvicorn bind ที่ `127.0.0.1:8000`
 และตั้ง `restart: unless-stopped` ส่วน Docker volume `sailfish_tokens`
@@ -1297,7 +1316,7 @@ Firebase client sign-in (email/password)
     ↓ getIdToken()
 POST /api/session (Next.js Route Handler, frontend's own domain)
     ↓ ส่ง idToken ไปให้ backend
-POST /api/auth/session (backend, Tailscale Funnel domain)
+POST /api/auth/session (backend, reached via Cloudflare Tunnel domain)
     ↓ verify_id_token + create_session_cookie (Firebase Admin SDK)
     ↓ คืนค่า sessionCookie string กลับมา (JSON body, ไม่ใช่ Set-Cookie จาก backend เอง)
 Next.js Route Handler ตั้ง cookie `yrat_session` เป็น first-party httpOnly cookie
@@ -1326,24 +1345,30 @@ checklist สำหรับก่อน production:
 6. กด logout → ยืนยัน cookie หายและ redirect ไป `/login`
 7. พยายามเข้า `/overview` หลัง logout → ยืนยันเด้งกลับ `/login`
 
-## Networking (LAN / Tailscale / internal localhost)
+## Networking (LAN / Tailscale / Cloudflare Tunnel / internal localhost)
 
-ตรวจสอบจริงจาก `ai-brain` (session นี้):
+ตรวจสอบจริงจาก `ai-brain` (2026-09-16, หลังย้าย ingress จาก Tailscale Funnel มา
+Cloudflare Tunnel):
 
 - **LAN:** `192.168.1.248` (interface `enp5s0`)
-- **Tailscale:** `100.68.88.63` (`ai-brain`, MagicDNS: `ai-brain.tail7e6889.ts.net`)
-- **Tailscale Funnel: เปิดอยู่จริง** (`tailscale serve status` →
-  `https://ai-brain.tail7e6889.ts.net` proxy ไป `http://127.0.0.1:8000`) — เอกสารเดิม
-  เคยเขียนว่า "ไม่ใช้ Funnel" ซึ่ง**ไม่ตรงกับสถานะจริงแล้ว** Funnel ถูกใช้เพื่อให้
-  Frontend บน Vercel (คนละ domain, อยู่นอก tailnet) เรียก backend ผ่าน HTTPS สาธารณะได้
-  — Backend เองยัง bind แค่ `127.0.0.1:8000` (ตรวจสอบจริงด้วย `ss -lntp`) ไม่เปิด
-  0.0.0.0 ตรงๆ, Tailscale จัดการ TLS termination + proxy ให้
+- **Tailscale:** `100.68.88.63` (`ai-brain`) — ยังรันอยู่และใช้งานจริงบนเครื่องนี้
+  (SSH/remote access ของ `ai-brain` เอง และ service อื่นที่ไม่เกี่ยวกับโปรเจกต์นี้ เช่น
+  `hermes-research` บนพอร์ต 8100) **แต่ไม่ได้ proxy backend ของโปรเจกต์นี้ (พอร์ต 8000)
+  อีกต่อไปแล้ว** — ยืนยันแล้วด้วย `tailscale serve status`/`tailscale funnel status`
+  ว่าไม่มีรายการ proxy ไปพอร์ต 8000 เหลืออยู่เลย ห้ามลบ/ปิด tailscaled บนเครื่องนี้
+  เพราะจะตัดการเข้าถึงระยะไกลของเครื่องทั้งหมด ไม่ใช่แค่ตัวที่เกี่ยวกับโปรเจกต์นี้
+- **Cloudflare Tunnel (ingress ปัจจุบันของ backend):** container `sailfish_cloudflared`
+  (`backend/docker-compose.yml`, `network_mode: host`) เชื่อมต่อขาออกไป Cloudflare แล้ว
+  proxy กลับเข้ามาที่ `http://127.0.0.1:8000` — hostname/ingress rule ตั้งอยู่ใน
+  Cloudflare Zero Trust dashboard (ไม่ใช่ในโค้ด) เช็คได้จาก
+  `docker compose logs sailfish-cloudflared` (บรรทัด "Updated to new configuration")
+  — Backend เองยัง bind แค่ `127.0.0.1:8000` เหมือนเดิม (ตรวจสอบจริงด้วย `ss -lntp`)
+  ไม่เปิด `0.0.0.0` ตรงๆ, Cloudflare จัดการ TLS termination + proxy ให้
 - **internal localhost:** backend `127.0.0.1:8000`, local Postgres `127.0.0.1:5433`
   — ใช้เฉพาะภายใน container/host เดียวกัน ไม่ได้ expose ตรงออกไป
 
-`NEXT_PUBLIC_CONTROL_API_URL` (frontend) ควรชี้ไปที่ URL Funnel
-(`https://ai-brain.tail7e6889.ts.net`) ไม่ใช่ IP Tailscale ตรงๆ เพราะ browser ต้องการ
-HTTPS ที่มี valid cert (Tailscale ออก cert ให้ hostname `.ts.net` โดยอัตโนมัติ)
+`NEXT_PUBLIC_CONTROL_API_URL` (frontend) ควรชี้ไปที่ hostname ของ Cloudflare Tunnel
+(ตัวอย่างที่ตั้งไว้จริง: `https://sfyrat.kankrittapon.online`) ไม่ใช่ Tailscale URL แบบเดิม
 
 ## Backup / Restore (Local PostgreSQL)
 

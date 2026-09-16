@@ -12,7 +12,9 @@ Environment variables:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- `NEXT_PUBLIC_CONTROL_API_URL` — Tailscale Serve HTTPS URL ของ `ai-brain`
+- `NEXT_PUBLIC_CONTROL_API_URL` — Cloudflare Tunnel HTTPS URL ของ `ai-brain`
+  (เช่น `https://sfyrat.kankrittapon.online`; เดิมเป็น Tailscale Serve URL
+  ก่อนย้ายมา Cloudflare Tunnel)
 
 ค่าทั้งสามถูกส่งถึง browser จึงห้ามใส่ service-role key หรือ SailFish token
 
@@ -24,12 +26,13 @@ Production และ Preview ก่อน deploy
 เมนูอ่านข้อมูลใช้ Supabase โดยตรง ส่วน Collector Control ต้องเปิดจากอุปกรณ์ที่:
 
 1. Login Dashboard แล้ว
-2. เชื่อม Tailnet
-3. ได้รับสิทธิ์ ACL เข้า `ai-brain`
-4. มี role `admin` ใน Supabase `profiles`
+2. เข้าถึง `NEXT_PUBLIC_CONTROL_API_URL` (Cloudflare Tunnel) ได้ตามปกติ
+3. มี role `admin` ใน Supabase `profiles` (backend เช็คสิทธิ์อีกชั้นผ่าน
+   Firebase admin auth ต่อทุก request ควบคุม ไม่ได้พึ่งแค่เครือข่ายส่วนตัว
+   เหมือนตอนใช้ Tailscale)
 
-ถ้าไม่ได้เชื่อม Tailscale หน้า Control จะแจ้งว่าเชื่อม `ai-brain` ไม่ได้ แต่เมนู
-อ่านข้อมูลยังทำงานผ่าน Supabase ได้ตามปกติ
+ถ้าเชื่อม `NEXT_PUBLIC_CONTROL_API_URL` ไม่ได้ หน้า Control จะแจ้งว่าเชื่อม
+`ai-brain` ไม่ได้ แต่เมนูอ่านข้อมูลยังทำงานผ่าน Supabase ได้ตามปกติ
 
 ## Privacy
 

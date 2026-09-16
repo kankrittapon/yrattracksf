@@ -52,11 +52,13 @@ class TTLCache:
 
     This, not the rate limiter, is the real protection for
     /public/catalog and /public/race under concurrent anonymous traffic:
-    Tailscale Funnel collapses distinct browsers onto one address (see
-    security.py's _global_key docstring), so N concurrent viewers polling
-    the same race collapse into N requests to this process but, with a
-    short TTL here, only one real Postgres query per TTL window - the
-    rate limiter is just a last-resort circuit breaker on top of this.
+    the ingress path (Cloudflare Tunnel; previously Tailscale Funnel - see
+    security.py's _global_key docstring for why anonymous requests are
+    still keyed globally rather than per-IP) may collapse distinct
+    browsers onto one address, so N concurrent viewers polling the same
+    race collapse into N requests to this process but, with a short TTL
+    here, only one real Postgres query per TTL window - the rate limiter
+    is just a last-resort circuit breaker on top of this.
 
     Bounded size with FIFO eviction (oldest key dropped first) - fine for
     this use case (a handful of distinct catalog/race/history keys at any

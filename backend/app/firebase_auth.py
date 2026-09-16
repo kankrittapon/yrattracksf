@@ -166,7 +166,7 @@ async def create_session_cookie(state: FirebaseState, id_token: str) -> str:
     The cookie itself is set by the FRONTEND as a first-party cookie on its
     own domain (frontend/src/app/api/session/route.ts) - the backend never
     sets cookies directly, since the frontend (Vercel) and backend
-    (Tailscale Funnel) are on different domains and a backend-set cookie
+    (Cloudflare Tunnel) are on different domains and a backend-set cookie
     would be a fragile cross-site cookie subject to browser third-party-
     cookie blocking. Raises HTTPException on an invalid/stale token."""
     try:

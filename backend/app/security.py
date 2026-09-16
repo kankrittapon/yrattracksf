@@ -9,21 +9,36 @@ from .schemas import Principal
 class SimpleRateLimiter:
     """In-memory sliding-window limiter, keyed by `key_func(request)`.
 
-    Production traffic all arrives through Tailscale Funnel -> this
-    process's loopback listener. Verified live (2026-08-13) via a temporary
-    /health/_debug_proxy_headers probe: uvicorn runs with --proxy-headers,
-    whose default forwarded_allow_ips is "127.0.0.1" - since Funnel's local
-    tailscaled always connects over loopback, uvicorn trusts and rewrites
-    request.client.host from X-Forwarded-For for every external request.
-    That address is NOT the origin browser's IP and is NOT reliably
-    per-user: Funnel does not preserve/forward the original public client
-    IP to the tailnet hop, so distinct external users can and did collapse
-    onto the same address (this was the actual root cause of the 429
-    regression - every production user shared one global bucket). IP is
-    therefore only trustworthy as a coarse anonymous-abuse signal, never as
-    a per-user identity. Authenticated endpoints must key by the verified
-    Firebase UID (Principal.user_id, obtained from an already-verified
-    Depends chain - never a client-supplied header) instead.
+    Production traffic originally all arrived through Tailscale Funnel ->
+    this process's loopback listener. Verified live (2026-08-13) via a
+    temporary /health/_debug_proxy_headers probe: uvicorn runs with
+    --proxy-headers, whose default forwarded_allow_ips is "127.0.0.1" -
+    since Funnel's local tailscaled always connected over loopback, uvicorn
+    trusted and rewrote request.client.host from X-Forwarded-For for every
+    external request. That address was NOT the origin browser's IP and was
+    NOT reliably per-user: Funnel did not preserve/forward the original
+    public client IP to the tailnet hop, so distinct external users could
+    and did collapse onto the same address (this was the actual root cause
+    of the 429 regression - every production user shared one global
+    bucket).
+
+    Ingress has since moved to a Cloudflare Tunnel sidecar (see
+    docker-compose.yml's sailfish-cloudflared service) - same loopback
+    topology (network_mode: host -> http://localhost:8000), but Cloudflare
+    Tunnel's default behavior does forward the real visitor IP (via
+    Cf-Connecting-Ip / a proper X-Forwarded-For chain), unlike what was
+    empirically found with Funnel above. That hasn't been re-verified live
+    with a fresh proxy-headers probe the same way the original Tailscale
+    finding was, so this stays keyed globally (_global_key) rather than
+    per-IP for now out of caution - re-running the /health probe against
+    the Cloudflare path would be worth doing before trusting IP as a
+    per-user key here.
+
+    Either way: IP is only trustworthy as a coarse anonymous-abuse signal,
+    never as a per-user identity, until that's verified. Authenticated
+    endpoints must key by the verified Firebase UID (Principal.user_id,
+    obtained from an already-verified Depends chain - never a
+    client-supplied header) instead.
     """
 
     def __init__(
@@ -101,18 +116,25 @@ discover_rate_limit = SimpleRateLimiter(limit=6, window_seconds=60, key_func=_ui
 def _global_key(_: Request) -> str:
     """Every anonymous public request shares this one bucket, on purpose.
 
-    Verified live (2026-08-14): 3 concurrent anonymous browser tabs doing
-    completely ordinary polling collapsed 15/36 requests into 429s under
-    the old IP-keyed public_rate_limit(20/min) - because, per the same
-    Funnel behavior documented on SimpleRateLimiter above, every anonymous
-    visitor's connecting address collapses onto the same value, so an
-    IP-keyed limiter was never actually rate-limiting per visitor: it was
-    silently rate-limiting the entire public site's aggregate traffic to
+    Verified live (2026-08-14, under Tailscale Funnel ingress at the time):
+    3 concurrent anonymous browser tabs doing completely ordinary polling
+    collapsed 15/36 requests into 429s under the old IP-keyed
+    public_rate_limit(20/min) - because, per the same Funnel behavior
+    documented on SimpleRateLimiter above, every anonymous visitor's
+    connecting address collapsed onto the same value, so an IP-keyed
+    limiter was never actually rate-limiting per visitor: it was silently
+    rate-limiting the entire public site's aggregate traffic to
     20 requests/minute. Pretending the Funnel relay address is a unique
     visitor identity was the bug, not a low limit - so the fix is not a
     bigger IP-keyed number, it's being honest that this key is global and
-    sizing the limit as a coarse circuit-breaker accordingly. Per-visitor
-    fairness is structurally impossible at this layer without a client
+    sizing the limit as a coarse circuit-breaker accordingly.
+
+    Ingress is now a Cloudflare Tunnel instead (see SimpleRateLimiter's
+    docstring) - Cloudflare typically forwards the real visitor IP where
+    Funnel didn't, but that's not yet re-verified live here, so this stays
+    global rather than switching back to IP-keyed on an unverified
+    assumption. Per-visitor fairness is structurally impossible at this
+    layer without a client
     identity signal this codebase has decided not to trust (see PHASE 3
     of the public-rate-limit fix: no unsigned X-Client-ID/X-User-ID header
     is ever treated as a security identity). Real abuse protection comes

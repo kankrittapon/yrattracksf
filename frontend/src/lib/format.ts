@@ -43,7 +43,7 @@ export function bangkokDateTime(value: string | number | null | undefined) {
 }
 
 const errorMessageMap: Array<[RegExp, string]> = [
-  [/failed to fetch|networkerror|load failed/i, "เชื่อมต่อเครือข่ายไม่ได้ กรุณาตรวจสอบ Tailscale และลองใหม่"],
+  [/failed to fetch|networkerror|load failed/i, "เชื่อมต่อเครือข่ายไม่ได้ กรุณาตรวจสอบการเชื่อมต่อและลองใหม่"],
   [/abort/i, "คำขอใช้เวลานานเกินไป กรุณาลองใหม่"],
   [/http 401|unauthorized/i, "การเข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่"],
   [/http 403|forbidden/i, "ไม่มีสิทธิ์ทำรายการนี้"],
