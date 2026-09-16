@@ -9,7 +9,8 @@ from app.wind_auto import (
     WindAutoPublisher,
     format_degree_th,
     format_event,
-    normalize_boat_class,
+    format_source,
+    pick_primary_race,
 )
 
 
@@ -26,10 +27,10 @@ def _settings(**overrides) -> Settings:
     return Settings(**base)
 
 
-def _wind(*, speed=12.5, degree=183.0, captured_ms=None, device_cd="w1") -> dict:
+def _wind(*, speed=12.5, degree=183.0, captured_ms=None, wind_instrument_cd="w1") -> dict:
     now_ms = int(time() * 1000)
     return {
-        "wind_instrument_cd": device_cd,
+        "wind_instrument_cd": wind_instrument_cd,
         "speed_knots": speed,
         "direction_degree": degree,
         "captured_at_ms": captured_ms if captured_ms is not None else now_ms,
@@ -42,14 +43,10 @@ class FakeSailfish:
         return [{"matchCd": "m1", "matchName": "ACDC International"}]
 
     async def sync_races(self, match_cd: str):
-        return [{
-            "raceCd": "race1",
-            "matchCd": "m1",
-            "levelName": "ILCA4",
-            "raceName": "Fleet A",
-            "rounds": "13",
-            "status": "50",
-        }]
+        return [
+            {"raceCd": "race1", "matchCd": "m1", "raceName": "ILCA4", "rounds": "13", "status": "50"},
+            {"raceCd": "race2", "matchCd": "m1", "raceName": "ILCA6", "rounds": "13", "status": "10"},
+        ]
 
 
 class CapturedPost:
@@ -66,14 +63,11 @@ def _publisher(response_body=None, **settings_overrides) -> tuple:
     captured = CapturedPost(response_body or {"ok": True, "sheetRow": 7})
     publisher = WindAutoPublisher(_settings(**settings_overrides), FakeSailfish())
     publisher._http = httpx.AsyncClient(transport=httpx.MockTransport(captured.handler))
-    publisher._candidates = {
-        "race1": {
-            "raceCd": "race1",
-            "matchName": "ACDC International",
-            "raceName": "Fleet A",
-            "levelName": "ILCA4",
-            "rounds": "13",
-            "status": "50",
+    publisher._matches = {
+        "m1": {
+            "match_name": "ACDC International",
+            "primary_race_cd": "race1",
+            "race": {"raceCd": "race1", "raceName": "Fleet A", "rounds": "13", "status": "50"},
         }
     }
     return publisher, captured
@@ -86,23 +80,26 @@ def test_format_degree_th_matches_extension() -> None:
     assert format_degree_th(360) == "เหนือ (N) (360°)"
 
 
-def test_normalize_boat_class_aliases() -> None:
-    assert normalize_boat_class("ILCA4") == "ILCA4"
-    assert normalize_boat_class("ILCA 4") == "ILCA4"
-    assert normalize_boat_class("OPTIMIST NEW") == "Optimist"
-    assert normalize_boat_class("something-else") == "อื่นๆ"
-    assert normalize_boat_class(None, "") == "อื่นๆ"
-    # First candidate wins.
-    assert normalize_boat_class("ILCA6", "ILCA4") == "ILCA6"
-
-
 def test_format_event_strips_commas() -> None:
     assert format_event("ACDC, International", "Fleet A", "13") == "ACDC  International Fleet A R13"
 
 
+def test_format_source() -> None:
+    assert format_source("Fleet A", "13") == "Fleet A R13"
+    assert format_source(None, None) == "SailFish"
+
+
+def test_pick_primary_race_prefers_live() -> None:
+    waiting = {"raceCd": "r1", "status": "10"}
+    live = {"raceCd": "r2", "status": "50"}
+    assert pick_primary_race([waiting, live]) == live
+    assert pick_primary_race([waiting]) == waiting
+    assert pick_primary_race([]) is None
+
+
 async def test_process_reading_posts_fresh_buoy_reading() -> None:
     publisher, captured = _publisher()
-    await publisher._process_wind_reading("race1", _wind())
+    await publisher._process_wind_reading("m1", _wind())
 
     assert len(captured.requests) == 1
     request = captured.requests[0]
@@ -110,44 +107,44 @@ async def test_process_reading_posts_fresh_buoy_reading() -> None:
     assert "secret-token" not in str(request.url)
     body = json.loads(request.content.decode())
     assert body["token"] == "secret-token"
-    assert body["boat_class"] == "ILCA4"
+    assert body["source"] == "Fleet A R13"
     assert body["degree_text"] == "ใต้ (S) (183°)"
     assert body["degree_num"] == 183.0
     assert body["speed_kts"] == 12.5
     assert body["event"] == "ACDC International Fleet A R13"
     assert publisher.stats.posts_ok == 1
     assert publisher.stats.last_post_ok_at is not None
-    assert publisher._states["race1"].active is True
+    assert publisher._states["m1"].active is True
 
 
 async def test_process_skips_duplicate_captured_frame() -> None:
     publisher, captured = _publisher()
     wind = _wind()
-    await publisher._process_wind_reading("race1", wind)
-    await publisher._process_wind_reading("race1", wind)
+    await publisher._process_wind_reading("m1", wind)
+    await publisher._process_wind_reading("m1", wind)
     assert len(captured.requests) == 1
 
 
 async def test_stale_reading_never_posts() -> None:
     now_ms = int(time() * 1000)
     publisher, captured = _publisher()
-    await publisher._process_wind_reading("race1", _wind(captured_ms=now_ms - 3_600_000))
+    await publisher._process_wind_reading("m1", _wind(captured_ms=now_ms - 3_600_000))
 
     assert captured.requests == []
-    assert publisher._states["race1"].active is False
+    assert publisher._states["m1"].active is False
 
 
-async def test_unknown_candidate_is_ignored() -> None:
+async def test_unknown_match_is_ignored() -> None:
     publisher, captured = _publisher()
-    await publisher._process_wind_reading("not-a-candidate", _wind())
+    await publisher._process_wind_reading("not-a-match", _wind())
     assert captured.requests == []
 
 
 async def test_second_instrument_on_same_topic_is_ignored() -> None:
     publisher, captured = _publisher()
-    await publisher._process_wind_reading("race1", _wind(device_cd="w1", degree=183.0))
+    await publisher._process_wind_reading("m1", _wind(wind_instrument_cd="w1", degree=183.0))
     await publisher._process_wind_reading(
-        "race1", _wind(device_cd="w2", degree=45.0, captured_ms=int(time() * 1000) + 1)
+        "m1", _wind(wind_instrument_cd="w2", degree=45.0, captured_ms=int(time() * 1000) + 1)
     )
     assert len(captured.requests) == 1
     body = json.loads(captured.requests[0].content.decode())
@@ -155,8 +152,8 @@ async def test_second_instrument_on_same_topic_is_ignored() -> None:
 
 
 async def test_rejected_response_counts_and_returns_false() -> None:
-    publisher, captured = _publisher(response_body={"ok": False, "reason": "bad boat_class"})
-    await publisher._process_wind_reading("race1", _wind())
+    publisher, captured = _publisher(response_body={"ok": False, "reason": "locked, try again"})
+    await publisher._process_wind_reading("m1", _wind())
 
     assert publisher.stats.posts_ok == 0
     assert publisher.stats.posts_rejected == 1
@@ -165,7 +162,7 @@ async def test_rejected_response_counts_and_returns_false() -> None:
 async def test_http_200_with_unexpected_body_is_not_trusted() -> None:
     # Apps Script always answers HTTP 200 - only {"ok": true} counts.
     publisher, captured = _publisher(response_body={"unexpected": "shape"})
-    await publisher._process_wind_reading("race1", _wind())
+    await publisher._process_wind_reading("m1", _wind())
 
     assert publisher.stats.posts_ok == 0
     assert publisher.stats.posts_rejected == 1
@@ -173,7 +170,7 @@ async def test_http_200_with_unexpected_body_is_not_trusted() -> None:
 
 async def test_missing_exec_url_skips_quietly() -> None:
     publisher, captured = _publisher(wind_auto_exec_url="")
-    await publisher._process_wind_reading("race1", _wind())
+    await publisher._process_wind_reading("m1", _wind())
 
     assert captured.requests == []
     assert publisher.stats.posts_ok == 0
@@ -186,32 +183,41 @@ async def test_disabled_publisher_does_not_start() -> None:
     await publisher.shutdown()
 
 
-async def test_discover_collects_open_races_only() -> None:
+async def test_discover_picks_one_primary_race_per_match() -> None:
     publisher, _ = _publisher()
+    await publisher._discover()
+
+    assert set(publisher._matches) == {"m1"}
+    # race1 is live (status 50), race2 is only waiting - primary must be race1.
+    assert publisher._matches["m1"]["primary_race_cd"] == "race1"
+    assert publisher._matches["m1"]["match_name"] == "ACDC International"
+    assert publisher.stats.discoveries == 1
+
+
+async def test_discover_excludes_finished_and_hawkcast_races() -> None:
+    publisher, _ = _publisher()
+    publisher._matches = {}  # empty results legitimately keep nothing, not "discovery failed"
 
     class SailfishWithFinished(FakeSailfish):
         async def sync_races(self, match_cd: str):
             return [
-                {"raceCd": "race1", "status": "50"},
                 {"raceCd": "dead", "status": "99"},
                 {"raceCd": "hawkcast:abc", "status": "50"},
             ]
 
     publisher.sailfish = SailfishWithFinished()
     await publisher._discover()
-    assert set(publisher._candidates) == {"race1"}
-    assert publisher.stats.discoveries == 1
-    assert publisher._candidates["race1"]["matchName"] == "ACDC International"
+    assert publisher._matches == {}
 
 
-async def test_discover_failure_keeps_previous_candidates() -> None:
+async def test_discover_failure_keeps_previous_matches() -> None:
     publisher, _ = _publisher()
 
     class BrokenSailfish(FakeSailfish):
         async def discover_races(self):
             raise RuntimeError("sailfish down")
 
-    publisher._candidates = {"race1": {"raceCd": "race1"}}
+    previous = dict(publisher._matches)
     publisher.sailfish = BrokenSailfish()
     await publisher._discover()
-    assert set(publisher._candidates) == {"race1"}
+    assert publisher._matches == previous

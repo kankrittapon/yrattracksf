@@ -1,19 +1,25 @@
 """Automatic wind-buoy publisher for the wind-frontend system.
 
-Subscribes to each race's `/topic/BUOY_DATA_<raceCd>` WebSocket (the same
-live feed the SailFish web UI's compass widget uses - reverse-engineered
-from the site's own minified JS and network traffic), and POSTs wind
-direction/speed to the Google Apps Script doPost() endpoint, which appends
-rows to the raw sheet. Payload shape is parity with the SailFish Wind
-Tracker extension (Thai direction string, knots, boat class).
+Subscribes to ONE race's `/topic/BUOY_DATA_<raceCd>` WebSocket per MATCH
+(the same live feed the SailFish web UI's compass widget uses -
+reverse-engineered from the site's own minified JS and network traffic),
+and POSTs wind direction/speed to the Google Apps Script doPost() endpoint,
+which appends rows to the raw sheet.
+
+One WebSocket per match, not per race: every race within a match shares
+the same physical wind buoy on the course, so subscribing separately per
+race just produced duplicate rows with identical readings under different
+race codes. A single "primary" race per match is picked (preferring a live
+one) purely to have a topic name to subscribe to - the reading itself
+applies to the whole match. Each posted row carries a `source` field
+(which race's feed produced it) for traceability, not for filtering.
 
 This module previously polled the REST `getRaceDatas` snapshot endpoint on
 a timer instead. That endpoint turned out to lag the live WebSocket feed
 significantly (readings observed stuck for 10+ seconds while the on-screen
 compass kept climbing) - REST is still used for discovering candidate
-races and their event/boat-class metadata (that barely changes), but the
-wind reading itself now comes from the same live push channel the page
-displays, for values that actually match what a human sees on screen.
+matches/races (that barely changes), but the wind reading itself now comes
+from the same live push channel the page displays.
 
 Independent from the legacy collector/arm pipeline: this module never
 touches CollectorManager's local DB, Firebase, or Supabase - though it does
@@ -55,45 +61,11 @@ TH_DIRECTIONS = [
     "ตะวันตกเฉียงเหนือ (NW)",
 ]
 
-# Canonical boat classes - must match the sheet's BOAT_CLASSES exactly
-# (case-sensitive; the class sheets filter E = '<value>'). setup.gs owns
-# this list; the alias map below only normalizes free-text level/race
-# names INTO these values.
-CANONICAL_BOAT_CLASSES = (
-    "ILCA4",
-    "ILCA6",
-    "ILCA7",
-    "Optimist",
-    "420",
-    "470",
-    "29er",
-    "RS:X",
-    "Windsurf",
-    "อื่นๆ",
-)
-
-# Normalized (upper, spaces removed) free-text -> canonical class.
-_BOAT_CLASS_ALIASES = {
-    "ILCA4": "ILCA4",
-    "ILCA6": "ILCA6",
-    "ILCA7": "ILCA7",
-    "OPTIMIST": "Optimist",
-    "OPTIMISTNEW": "Optimist",
-    "OPTINEW": "Optimist",
-    "420": "420",
-    "470": "470",
-    "29ER": "29er",
-    "29ERXX": "29er",
-    "RS:X": "RS:X",
-    "RSX": "RS:X",
-    "WINDSURF": "Windsurf",
-    "WINDSURFING": "Windsurf",
-}
-
 # Race statuses worth watching (10=waiting, 50=live). 99=finished is
 # excluded - the freshness gate below would drop it anyway, this is just
 # a prefilter to avoid opening WebSockets for dead races every cycle.
 WATCH_STATUSES = {"10", "50"}
+LIVE_STATUS = "50"
 
 # HawkCast races are namespaced and have no SailFish WebSocket topic - same
 # guard as TrackerMonitor.
@@ -110,24 +82,6 @@ def format_degree_th(degree: float) -> str:
     return f"{name} ({degree:g}°)"
 
 
-def normalize_boat_class(*candidates: Any) -> str:
-    """Map free-text level/race names to a canonical sheet class.
-
-    Tries each candidate in order (level name first, race name fallback).
-    Matching is case/space-insensitive; anything unrecognized falls back
-    to 'อื่นๆ' rather than dropping the reading.
-    """
-    for candidate in candidates:
-        if not candidate:
-            continue
-        key = str(candidate).upper().replace(" ", "").replace("-", "")
-        if key in _BOAT_CLASS_ALIASES:
-            return _BOAT_CLASS_ALIASES[key]
-        if key in CANONICAL_BOAT_CLASSES:
-            return key
-    return "อื่นๆ"
-
-
 def format_event(match_name: Any, race_name: Any, rounds: Any) -> str:
     """Build the event label, parity with the extension (commas removed)."""
     parts = [str(part).strip() for part in (match_name, race_name) if part]
@@ -137,7 +91,21 @@ def format_event(match_name: Any, race_name: Any, rounds: Any) -> str:
     return label.replace(",", " ") or "SailFish Race"
 
 
-def smoothed_speed(state: "_RaceState", speed: float, now: float, window_seconds: float) -> float:
+def format_source(race_name: Any, rounds: Any) -> str:
+    """Label which race's feed a posted reading actually came from.
+
+    Not for filtering (every race in a match shares one physical buoy) -
+    just traceability, in case a reading ever looks off and someone needs
+    to know which race's WebSocket topic it was read from.
+    """
+    parts = [str(part).strip() for part in (race_name,) if part]
+    label = " ".join(parts)
+    if rounds not in (None, ""):
+        label = f"{label} R{rounds}".strip()
+    return label or "SailFish"
+
+
+def smoothed_speed(state: "_MatchState", speed: float, now: float, window_seconds: float) -> float:
     """Rolling average of raw instantaneous speed readings over `window_seconds`.
 
     Even the live WebSocket feed jumps around a lot sample-to-sample in
@@ -152,10 +120,24 @@ def smoothed_speed(state: "_RaceState", speed: float, now: float, window_seconds
     return total / len(state.speed_samples)
 
 
+def pick_primary_race(races: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Pick one race per match to subscribe the shared buoy's topic to.
+
+    Prefers a currently-live (status 50) race so the topic is actually
+    broadcasting; falls back to the first watchable race otherwise.
+    """
+    if not races:
+        return None
+    for race in races:
+        if str(race.get("status") or "") == LIVE_STATUS:
+            return race
+    return races[0]
+
+
 @dataclass
-class _RaceState:
+class _MatchState:
     active: bool = False
-    locked_device_cd: str | None = None
+    locked_wind_instrument_cd: str | None = None
     last_captured_at_ms: int | None = None
     last_post_at: float = 0.0
     last_degree: float | None = None
@@ -165,8 +147,8 @@ class _RaceState:
 
 @dataclass
 class WindAutoStats:
-    races_watched: int = 0
-    races_active: int = 0
+    matches_watched: int = 0
+    matches_active: int = 0
     posts_ok: int = 0
     posts_rejected: int = 0
     errors: int = 0
@@ -176,7 +158,7 @@ class WindAutoStats:
 
 
 class WindAutoPublisher:
-    """Subscribe to each race's live BUOY_DATA WebSocket and POST readings to Apps Script."""
+    """Subscribe to one live BUOY_DATA WebSocket per match and POST readings to Apps Script."""
 
     def __init__(self, settings: Settings, sailfish: SailfishClient) -> None:
         self.settings = settings
@@ -185,8 +167,9 @@ class WindAutoPublisher:
         self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
         self._http: httpx.AsyncClient | None = None
-        self._states: dict[str, _RaceState] = {}
-        self._candidates: dict[str, dict[str, Any]] = {}
+        self._states: dict[str, _MatchState] = {}
+        # match_cd -> {"match_name": ..., "primary_race_cd": ..., "race": {...}}
+        self._matches: dict[str, dict[str, Any]] = {}
         self._watchers: dict[str, asyncio.Task[None]] = {}
         self._last_discovery_at: float = 0.0
         self._warned_no_url = False
@@ -241,38 +224,39 @@ class WindAutoPublisher:
         if now - self._last_discovery_at >= self.settings.wind_auto_discovery_seconds:
             await self._discover()
             self._last_discovery_at = time()
-        self.stats.races_watched = len(self._candidates)
+        self.stats.matches_watched = len(self._matches)
         self._sync_watchers()
-        self.stats.races_active = sum(state.active for state in self._states.values())
+        self.stats.matches_active = sum(state.active for state in self._states.values())
 
     def _sync_watchers(self) -> None:
-        """Start a WebSocket watcher for every new candidate, stop watchers for dropped ones."""
-        for race_cd in self._candidates:
-            existing = self._watchers.get(race_cd)
+        """Start a WebSocket watcher for every new match, stop watchers for dropped ones."""
+        for match_cd in self._matches:
+            existing = self._watchers.get(match_cd)
             if existing is None or existing.done():
-                self._watchers[race_cd] = asyncio.create_task(
-                    self._watch_race(race_cd), name=f"wind-auto-ws:{race_cd}"
+                self._watchers[match_cd] = asyncio.create_task(
+                    self._watch_match(match_cd), name=f"wind-auto-ws:{match_cd}"
                 )
-        for race_cd in list(self._watchers):
-            if race_cd not in self._candidates:
-                self._watchers.pop(race_cd).cancel()
-                self._states.pop(race_cd, None)
+        for match_cd in list(self._watchers):
+            if match_cd not in self._matches:
+                self._watchers.pop(match_cd).cancel()
+                self._states.pop(match_cd, None)
 
     async def _discover(self) -> None:
-        """Refresh the candidate race list via the admin open-race lists.
+        """Refresh the candidate match/race list via the admin open-race lists.
 
         Independent from the local DB/arm pipeline: uses SailFish's own
         match + open-race endpoints. Failures keep the previous candidate
-        set so one bad discovery never stops publishing. Each race dict
-        gets its match's `matchName` attached so the WebSocket path never
-        needs a REST snapshot call just for event-label metadata.
+        set so one bad discovery never stops publishing. Picks one
+        "primary" race per match (preferring a live one) to subscribe -
+        every race in a match shares the same physical buoy, so watching
+        more than one race per match would just duplicate readings.
         """
         try:
             matches = await self.sailfish.discover_races()
         except Exception as exc:
             logger.warning("Wind auto discovery failed (matches): %s", exc)
             return
-        candidates: dict[str, dict[str, Any]] = {}
+        discovered: dict[str, dict[str, Any]] = {}
         for match in matches:
             match_cd = str(match.get("matchCd") or "")
             if not match_cd:
@@ -282,33 +266,41 @@ class WindAutoPublisher:
             except Exception as exc:
                 logger.warning("Wind auto discovery failed (match %s): %s", match_cd, exc)
                 continue
-            for race in races:
-                race_cd = str(race.get("raceCd") or "")
-                if not race_cd or race_cd.startswith(HAWKCAST_PREFIX):
-                    continue
-                if str(race.get("status") or "") not in WATCH_STATUSES:
-                    continue
-                race = dict(race)
-                race["matchName"] = match.get("matchName")
-                candidates[race_cd] = race
-        if candidates:
-            self._candidates = candidates
+            watchable = [
+                race for race in races
+                if str(race.get("raceCd") or "") and not str(race.get("raceCd")).startswith(HAWKCAST_PREFIX)
+                and str(race.get("status") or "") in WATCH_STATUSES
+            ]
+            primary = pick_primary_race(watchable)
+            if primary is None:
+                continue
+            discovered[match_cd] = {
+                "match_name": match.get("matchName"),
+                "primary_race_cd": str(primary.get("raceCd")),
+                "race": primary,
+            }
+        if discovered:
+            self._matches = discovered
         self.stats.discoveries += 1
-        logger.info("Wind auto discovery: %d candidate races", len(self._candidates))
+        logger.info("Wind auto discovery: %d candidate matches", len(self._matches))
 
-    async def _watch_race(self, race_cd: str) -> None:
+    async def _watch_match(self, match_cd: str) -> None:
         backoff = 1.0
         while not self._stop.is_set():
+            match = self._matches.get(match_cd)
+            if match is None:
+                return
+            race_cd = match["primary_race_cd"]
             try:
-                await self._consume_race_ws(race_cd)
+                await self._consume_match_ws(match_cd, race_cd)
                 backoff = 1.0
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning("Wind auto WS error for %s: %s", race_cd, exc)
+                logger.warning("Wind auto WS error for match %s (race %s): %s", match_cd, race_cd, exc)
                 self.stats.errors += 1
                 self.stats.last_error = str(exc) or type(exc).__name__
-            state = self._states.get(race_cd)
+            state = self._states.get(match_cd)
             if state and state.active:
                 state.active = False
             try:
@@ -317,7 +309,7 @@ class WindAutoPublisher:
                 pass
             backoff = min(backoff * 2, 30.0)
 
-    async def _consume_race_ws(self, race_cd: str) -> None:
+    async def _consume_match_ws(self, match_cd: str, race_cd: str) -> None:
         token = await self.token_provider.get_valid_token(race_cd)
         url = self.sailfish.websocket_url(token)
         async with websockets.connect(url, ping_interval=None, close_timeout=10) as socket:
@@ -340,7 +332,7 @@ class WindAutoPublisher:
                     await asyncio.gather(*pending, return_exceptions=True)
                     if stopping in done:
                         return
-                    await self._handle_ws_message(race_cd, str(receive.result()))
+                    await self._handle_ws_message(match_cd, str(receive.result()))
             finally:
                 heartbeat.cancel()
                 await asyncio.gather(heartbeat, return_exceptions=True)
@@ -350,7 +342,7 @@ class WindAutoPublisher:
             await asyncio.sleep(10)
             await socket.send("\n")
 
-    async def _handle_ws_message(self, race_cd: str, message: str) -> None:
+    async def _handle_ws_message(self, match_cd: str, message: str) -> None:
         frame = decode_live_frame(message)
         if frame.kind != "binary":
             return
@@ -361,38 +353,39 @@ class WindAutoPublisher:
         wind = decode_buoy_frame(binary)
         if wind is None:
             return
-        await self._process_wind_reading(race_cd, wind)
+        await self._process_wind_reading(match_cd, wind)
 
-    async def _process_wind_reading(self, race_cd: str, wind: dict[str, Any]) -> None:
-        candidate = self._candidates.get(race_cd)
-        if candidate is None:
+    async def _process_wind_reading(self, match_cd: str, wind: dict[str, Any]) -> None:
+        match = self._matches.get(match_cd)
+        if match is None:
             return
         captured = wind.get("captured_at_ms")
         degree = wind.get("direction_degree")
         speed = wind.get("speed_knots")
         if captured is None or degree is None or speed is None:
             return
-        state = self._states.setdefault(race_cd, _RaceState())
-        device_cd = wind.get("wind_instrument_cd")
-        if device_cd:
-            if state.locked_device_cd is None:
-                state.locked_device_cd = device_cd
-            elif device_cd != state.locked_device_cd:
-                return  # a different instrument on this race's topic - ignore it
+        state = self._states.setdefault(match_cd, _MatchState())
+        wind_instrument_cd = wind.get("wind_instrument_cd")
+        if wind_instrument_cd:
+            if state.locked_wind_instrument_cd is None:
+                state.locked_wind_instrument_cd = wind_instrument_cd
+            elif wind_instrument_cd != state.locked_wind_instrument_cd:
+                return  # a different instrument on this topic - ignore it
         now_ms = int(time() * 1000)
         age_ms = max(0, now_ms - captured)
         if age_ms > self.settings.wind_auto_fresh_seconds * 1000:
             if state.active and age_ms > self.settings.wind_auto_stale_seconds * 1000:
                 state.active = False
-                logger.info("Wind auto: buoy stale for %s (age %ds), stopped", race_cd, age_ms // 1000)
+                logger.info("Wind auto: buoy stale for match %s (age %ds), stopped", match_cd, age_ms // 1000)
             return
         if not state.active:
             state.active = True
-            logger.info("Wind auto: buoy live for %s, started", race_cd)
+            logger.info("Wind auto: buoy live for match %s, started", match_cd)
         if captured == state.last_captured_at_ms:
             return
-        boat_class = normalize_boat_class(candidate.get("levelName"), candidate.get("raceName"))
-        event = format_event(candidate.get("matchName"), candidate.get("raceName"), candidate.get("rounds"))
+        race = match["race"]
+        event = format_event(match.get("match_name"), race.get("raceName"), race.get("rounds"))
+        source = format_source(race.get("raceName"), race.get("rounds"))
         now = time()
         speed = smoothed_speed(state, speed, now, self.settings.wind_auto_speed_smooth_seconds)
         changed = (
@@ -404,7 +397,7 @@ class WindAutoPublisher:
         due = now - state.last_post_at >= self.settings.wind_auto_post_interval_seconds
         if not (changed or due):
             return
-        ok = await self._post(race_cd, event, degree, speed, boat_class)
+        ok = await self._post(match_cd, event, degree, speed, source)
         if ok:
             state.last_captured_at_ms = captured
             state.last_post_at = now
@@ -412,7 +405,7 @@ class WindAutoPublisher:
             state.last_speed = speed
 
     async def _post(
-        self, race_cd: str, event: str, degree: float, speed: float, boat_class: str
+        self, match_cd: str, event: str, degree: float, speed: float, source: str
     ) -> bool:
         url = (self.settings.wind_auto_exec_url or "").strip()
         if not url or not self._http:
@@ -428,7 +421,7 @@ class WindAutoPublisher:
             "degree_text": format_degree_th(degree),
             "degree_num": degree,
             "speed_kts": speed,
-            "boat_class": boat_class,
+            "source": source,
         }
         async with self._post_semaphore:
             for attempt in range(3):
@@ -438,7 +431,7 @@ class WindAutoPublisher:
                     break
                 except Exception as exc:
                     if attempt == 2:
-                        logger.warning("Wind auto POST failed for %s: %s", race_cd, exc)
+                        logger.warning("Wind auto POST failed for match %s: %s", match_cd, exc)
                         self.stats.errors += 1
                         self.stats.last_error = str(exc) or type(exc).__name__
                         return False
@@ -450,11 +443,11 @@ class WindAutoPublisher:
             self.stats.posts_ok += 1
             self.stats.last_post_ok_at = time()
             logger.info(
-                "Wind auto posted %s [%s] %s %.1fkt (sheet row %s)",
-                race_cd, boat_class, payload["degree_text"], speed, data.get("sheetRow"),
+                "Wind auto posted match %s [%s] %s %.1fkt (sheet row %s)",
+                match_cd, source, payload["degree_text"], speed, data.get("sheetRow"),
             )
             return True
         reason = data.get("reason") if isinstance(data, dict) else data
-        logger.warning("Wind auto rejected for %s: %s", race_cd, reason)
+        logger.warning("Wind auto rejected for match %s: %s", match_cd, reason)
         self.stats.posts_rejected += 1
         return False

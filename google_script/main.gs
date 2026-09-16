@@ -17,41 +17,25 @@ function include(filename) {
 }
 
 /**
- * ฟังก์ชันดึงรายชื่อประเภทเรือทั้งหมด โดยอ่านจากชื่อแผ่นงานที่มีรูปแบบ "<Class> - <mode>"
+ * ฟังก์ชันดึงข้อมูลจาก Sheet ตามโหมดที่เลือก (Realtime/3min Data/5min Data)
+ * ทุ่นลมทุ่นเดียวใช้ร่วมกันทั้งสนาม - ไม่มีการแยกตามประเภทเรือแล้ว
  */
-function getBoatClasses() {
+function getWindData(mode) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheets = ss.getSheets().map(s => s.getName());
-  const classes = new Set();
-  sheets.forEach(name => {
-    const match = name.match(/^(.+) - (Realtime|3min Data|5min Data)$/);
-    if (match) classes.add(match[1]);
-  });
-  return Array.from(classes).sort();
-}
+  const sheet = ss.getSheetByName(mode);
 
-/**
- * ฟังก์ชันดึงข้อมูลจาก Sheet ตามประเภทเรือ + โหมดที่เลือก
- * ชื่อแผ่นงานต้องตั้งเป็นรูปแบบ "<BoatClass> - <mode>" เช่น "ILCA4 - Realtime"
- * boatClass = "ALL" หมายถึงดูข้อมูลรวมทุกประเภทเรือ (ใช้ชีต Realtime/3min Data/5min Data เดิม ไม่มี filter)
- */
-function getWindData(boatClass, mode) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheetName = (boatClass === "ALL") ? mode : (boatClass + " - " + mode);
-  const sheet = ss.getSheetByName(sheetName);
-
-  if (!sheet) return { error: "ไม่พบแผ่นงาน: " + sheetName };
+  if (!sheet) return { error: "ไม่พบแผ่นงาน: " + mode };
 
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return { error: "ไม่มีข้อมูลในตาราง" };
 
-  // --- 1. ดึงข้อมูลหลัก 15 ชุดล่าสุด (คอลัมน์ A ถึง C) ---
-  // อ่านช่วงตายตัว A2:C16 ที่ QUERY เขียนลง แล้วกรองแถวว่างออก — ห้ามใช้
-  // getLastRow() เพราะแถว 5 ลงไปมีกล่องสรุป (E5/F5) ทำให้ดึงแถวว่างติดมา
+  // --- 1. ดึงข้อมูลหลัก 15 ชุดล่าสุด (คอลัมน์ A ถึง D: Timestamp/Degree/Speed/Source) ---
+  // อ่านช่วงตายตัว A2:D16 ที่ QUERY เขียนลง แล้วกรองแถวว่างออก — ห้ามใช้
+  // getLastRow() เพราะแถว 5 ลงไปมีกล่องสรุป (F5/G5) ทำให้ดึงแถวว่างติดมา
   // ด้วยตอนข้อมูลยังน้อย
-  const tableVals = sheet.getRange("A2:C16").getDisplayValues();
+  const tableVals = sheet.getRange("A2:D16").getDisplayValues();
   const filled = tableVals.filter(row => row[0] !== "");
-  const reversedData = filled.slice(-15).reverse(); // ดันข้อมูลใหม่ขึ้นบนสุด
+  const reversedData = filled.slice(-15).reverse(); // ดันข้อมูลใหม่ขึ้นบนสุด (ฝั่ง client ยังกด sort เปลี่ยนได้อีกที)
 
   // --- 2. ป้ายกำกับตามโหมด ---
   let avgLabel;
@@ -65,14 +49,13 @@ function getWindData(boatClass, mode) {
     avgLabel = mode;
   }
 
-  // --- 3. ค่าเฉลี่ยอ่านตรงจากเซลล์ F2/F3 ที่ setup.gs เป็นเจ้าของ ---
+  // --- 3. ค่าเฉลี่ยอ่านตรงจากเซลล์ G2/G3 ที่ setup.gs เป็นเจ้าของ ---
   // ห้ามสแกนทั้งคอลัมน์หา "ค่าล่าสุด" แบบเดิมเด็ดขาด — แถว 5 มี "อัปเดตล่าสุด"
   // (=TEXT(NOW())) ที่จะถูกหยิบผิดมาเป็นค่าเฉลี่ย (อาการ: ช่องความเร็วโชว์เวลา
-  // 22:38:26) และคอลัมน์ G/E ไม่ได้เก็บค่าตามที่โค้ดเดิมเข้าใจ (อาการ: ช่ององศา
-  // โชว์ "-" ตลอด) — สัญญา: ชีตปลายทางทุกแผ่นต้องมี F2=ความเร็วเฉลี่ย,
-  // F3=องศาเฉลี่ย ตามที่ setup.gs สร้างให้
-  let avgSpeed = sheet.getRange("F2").getDisplayValue();
-  let avgDegree = sheet.getRange("F3").getDisplayValue();
+  // 22:38:26) — สัญญา: ชีตปลายทางทุกแผ่นต้องมี G2=ความเร็วเฉลี่ย, G3=องศาเฉลี่ย
+  // ตามที่ setup.gs สร้างให้ (ย้ายจาก F มา G ตอนเพิ่มคอลัมน์ Source เข้าไป)
+  let avgSpeed = sheet.getRange("G2").getDisplayValue();
+  let avgDegree = sheet.getRange("G3").getDisplayValue();
   if (!avgSpeed) avgSpeed = "-";
   if (!avgDegree) avgDegree = "-";
 

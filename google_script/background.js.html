@@ -1,56 +1,14 @@
 <script>
   let currentMode = 'Realtime';
-  let currentBoatClass = null;
   let syncTimer;
+  let sortAscending = false; // false = newest first (ตามที่ getWindData ส่งมา)
+  let lastData = null;
 
   // เริ่มทำงานเมื่อโหลดหน้าเสร็จ
   window.onload = () => {
-    google.script.run
-      .withSuccessHandler((classes) => {
-        renderBoatClassOptions(classes);
-        currentBoatClass = 'ALL'; // ค่าเริ่มต้น = ดูข้อมูลรวมทุกประเภทเรือ
-        fetchWindData(currentBoatClass, currentMode);
-        startAutoSync();
-      })
-      .getBoatClasses();
+    fetchWindData(currentMode);
+    startAutoSync();
   };
-
-  /**
-   * วาดเมนูเลือกประเภทเรือ (กดแล้วมีเมนูย่อย Realtime/3min/5min ต่อท้าย)
-   * ปุ่ม "ทั้งหมด" อยู่ตัวแรกเสมอ เอาไว้ดูข้อมูลรวมทุกประเภทเรือแบบเดิม
-   */
-  function renderBoatClassOptions(classes) {
-    const list = document.getElementById('classSelector');
-    if (!list) return;
-
-    const allPill = `
-      <li class="nav-item">
-        <button class="nav-link class-link active" data-class="ALL" onclick="changeBoatClass('ALL')">ทั้งหมด</button>
-      </li>`;
-
-    const classPills = (classes || []).map(c => `
-      <li class="nav-item">
-        <button class="nav-link class-link" data-class="${c}" onclick="changeBoatClass('${c}')">${c}</button>
-      </li>
-    `).join('');
-
-    list.innerHTML = allPill + classPills;
-  }
-
-  /**
-   * เปลี่ยนประเภทเรือที่กำลังดู
-   */
-  function changeBoatClass(boatClass) {
-    if (currentBoatClass === boatClass) return;
-    currentBoatClass = boatClass;
-
-    document.querySelectorAll('.class-link').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.class === boatClass);
-    });
-
-    document.getElementById('loader').style.display = 'flex';
-    fetchWindData(currentBoatClass, currentMode);
-  }
 
   /**
    * เปลี่ยนโหมดการแสดงผล (Realtime / 3min Data / 5min Data)
@@ -59,7 +17,7 @@
     if (currentMode === mode) return;
     currentMode = mode;
 
-    // อัปเดต UI ของปุ่มโหมด (แยกจากปุ่มประเภทเรือด้วย class .mode-link)
+    // อัปเดต UI ของปุ่มโหมด
     const buttons = document.querySelectorAll('.mode-link');
     buttons.forEach(btn => {
       btn.classList.toggle('active', btn.innerText === mode);
@@ -67,30 +25,41 @@
 
     // แสดงตัวโหลดเฉพาะตอนเปลี่ยนโหมดมือ (เพื่อให้ดูชัดเจน)
     document.getElementById('loader').style.display = 'flex';
-    fetchWindData(currentBoatClass, mode);
+    fetchWindData(mode);
+  }
+
+  /**
+   * สลับทิศทางการเรียงตาม Timestamp (ใหม่สุดก่อน / เก่าสุดก่อน)
+   */
+  function toggleSort() {
+    sortAscending = !sortAscending;
+    const arrow = document.getElementById('sortArrow');
+    arrow.textContent = sortAscending ? '▲' : '▼';
+    if (lastData) renderTable(lastData);
   }
 
   /**
    * ดึงข้อมูลจากฝั่ง Server
    */
-  function fetchWindData(boatClass, mode, isSilent = false) {
-    if (!boatClass) return;
+  function fetchWindData(mode, isSilent = false) {
     if (!isSilent) {
       document.getElementById('tableBody').style.opacity = '0.5';
     }
 
     google.script.run
       .withSuccessHandler((data) => {
+        lastData = data;
         renderTable(data);
         renderSummary(data);
         document.getElementById('loader').style.display = 'none';
         document.getElementById('tableBody').style.opacity = '1';
       })
-      .getWindData(boatClass, mode);
+      .getWindData(mode);
   }
 
   /**
-   * วาดตารางข้อมูล
+   * วาดตารางข้อมูล (รองรับ sort ตาม Timestamp จากปุ่ม toggleSort)
+   * row = [Timestamp, Wind Degree, Wind Speed, Source]
    */
   function renderTable(data) {
     if (data.error) {
@@ -98,15 +67,19 @@
       return;
     }
 
+    // data.rows มาเรียงใหม่สุดก่อนแล้วจาก getWindData - กลับลำดับถ้าต้องการเก่าสุดก่อน
+    const rows = sortAscending ? [...data.rows].reverse() : data.rows;
+
     const tbody = document.getElementById('tableBody');
-    const html = data.rows.map((row, index) => `
+    const html = rows.map((row, index) => `
       <tr class="${index === 0 ? 'new-row' : ''}">
         <td class="text-muted small">${row[0]}</td>
         <td class="fw-bold">${row[1]}</td>
         <td class="text-primary fw-bold">${row[2]}</td>
+        <td class="source-cell">${row[3] || ''}</td>
       </tr>
     `).join('');
-    
+
     tbody.innerHTML = html;
   }
 
@@ -128,8 +101,7 @@
   function startAutoSync() {
     if (syncTimer) clearInterval(syncTimer);
     syncTimer = setInterval(() => {
-      console.log('Syncing: ' + currentBoatClass + ' / ' + currentMode);
-      fetchWindData(currentBoatClass, currentMode, true); // true = รันเงียบๆ ไม่โชว์ตัวโหลด
+      fetchWindData(currentMode, true); // true = รันเงียบๆ ไม่โชว์ตัวโหลด
     }, 10000); // 10 วินาที
   }
 </script>

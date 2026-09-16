@@ -4,6 +4,10 @@
  * เพิ่มใหม่ทั้งไฟล์ ของเดิม (doGet/getWindData/clearDailyResponses ใน main.gs)
  * ไม่แตะ — project เดียวกันใช้ namespace ร่วมกันได้เลย
  *
+ * สนามนี้มีทุ่นวัดลมทุ่นเดียวใช้ร่วมกันทั้งสนาม (ไม่ใช่ต่อประเภทเรือ) —
+ * ชีตปลายทางเลยไม่แยกตาม boat class อีกต่อไป มีคอลัมน์ "Source" กำกับไว้
+ * แค่เพื่อ debug ว่าค่านั้นอ่านมาจาก race ไหน ไม่ได้ใช้ filter อะไร
+ *
  * Deploy: Apps Script > Deploy > New version > Web app,
  *   Execute as: Me, Who has access: Anyone
  * ตั้งค่า: Project Settings > Script Properties >
@@ -18,11 +22,8 @@ var WIND_RAW_SHEET = "การตอบแบบฟอร์ม 1";
 
 // Canonical header ล็อกตาม setup.gs ensureRawHeaders_ (ต้องตรงเป๊ะ case-sensitive)
 // A=ประทับเวลา(Date), B=Wind Degree(ข้อความลงท้าย "(183°)"), C=Event Name,
-// D=Wind Speed(ตัวเลข), E=Boat Class
-var WIND_RAW_HEADERS = ["ประทับเวลา", "Wind Degree", "Event Name", "Wind Speed", "Boat Class"];
-
-// ต้องตรงกับ BOAT_CLASSES ใน setup.gs เป๊ะ (สูตรเทียบ E = '<value>' case-sensitive)
-var WIND_BOAT_CLASSES = ["ILCA4", "ILCA6", "ILCA7", "Optimist", "420", "470", "29er", "RS:X", "Windsurf", "อื่นๆ"];
+// D=Wind Speed(ตัวเลข), E=Source (race ที่อ่านค่านี้มา - แค่ debug ไม่ filter)
+var WIND_RAW_HEADERS = ["ประทับเวลา", "Wind Degree", "Event Name", "Wind Speed", "Source"];
 
 function windJsonOut(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
@@ -59,9 +60,6 @@ function doPost(e) {
     if (!expected || body.token !== expected) {
       return windJsonOut({ok: false, reason: "unauthorized"});
     }
-    if (WIND_BOAT_CLASSES.indexOf(body.boat_class) < 0) {
-      return windJsonOut({ok: false, reason: "bad boat_class"});
-    }
     var deg = Number(body.degree_num);
     var spd = Number(body.speed_kts);
     if (!isFinite(deg) || !isFinite(spd)) {
@@ -92,10 +90,11 @@ function doPost(e) {
         return windJsonOut({ok: false, reason: "header mismatch"});
       }
     }
-    // A=Date จริง (สูตรเทียบเวลา), B=ข้อความ, C=event, D=ตัวเลข (AVERAGEIFS), E=class
-    raw.appendRow([new Date(), body.degree_text, body.event, spd, body.boat_class]);
+    // A=Date จริง (สูตรเทียบเวลา), B=ข้อความ, C=event, D=ตัวเลข (AVERAGEIFS), E=source (debug only)
+    var source = typeof body.source === "string" && body.source ? body.source : "SailFish";
+    raw.appendRow([new Date(), body.degree_text, body.event, spd, source]);
     SpreadsheetApp.flush();
-    return windJsonOut({ok: true, sheetRow: raw.getLastRow(), classSheet: body.boat_class + " - Realtime"});
+    return windJsonOut({ok: true, sheetRow: raw.getLastRow()});
   } catch (err) {
     return windJsonOut({ok: false, reason: String(err).slice(0, 200)});
   } finally {

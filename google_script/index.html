@@ -25,7 +25,12 @@
     .data-card { border: none; border-radius: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.1); background: #fff; overflow: hidden; position: relative; }
     .table thead { background-color: #f8f9fa; border-bottom: 2px solid #eee; }
     .table th { font-size: 0.85rem; color: #70757a; text-transform: uppercase; padding: 15px; }
+    .table th.sortable { cursor: pointer; user-select: none; }
+    .table th.sortable:hover { color: #1a73e8; }
+    .table th.sortable .sort-arrow { display: inline-block; width: 1em; opacity: 0.4; }
+    .table th.sortable.sorted .sort-arrow { opacity: 1; }
     .table td { padding: 12px 15px; border-bottom: 1px solid #f1f1f1; }
+    .table td.source-cell { color: #70757a; font-size: 0.85rem; }
     .new-row { animation: highlight 2s; }
     @keyframes highlight { from { background: #e8f0fe; } to { background: transparent; } }
 
@@ -47,14 +52,7 @@
 
 <div class="container text-center">
   <h2 class="header-title">Wind Data Station</h2>
-
-  <!-- Boat Class Selector -->
-  <div class="d-flex justify-content-center mb-3">
-    <ul class="nav nav-pills flex-wrap justify-content-center" id="classSelector"></ul>
-  </div>
-  <div id="classEmpty" class="text-muted small mb-3" style="display:none;">
-    ยังไม่พบชีตประเภทเรือ — ต้อง duplicate ชีตเป็นชื่อ "&lt;ประเภทเรือ&gt; - Realtime / 3min Data / 5min Data" ก่อน
-  </div>
+  <p class="text-muted small mb-3">ทุ่นลมทุ่นเดียวใช้ร่วมกันทั้งสนาม — ไม่มีการแยกตามประเภทเรือ</p>
 
   <!-- Mode Selector -->
   <div class="d-flex justify-content-center mb-4">
@@ -95,9 +93,12 @@
       <table class="table table-hover mb-0">
         <thead>
           <tr>
-            <th>Timestamp</th>
+            <th class="sortable sorted" id="thTimestamp" onclick="toggleSort()">
+              Timestamp <span class="sort-arrow" id="sortArrow">▼</span>
+            </th>
             <th>Wind Degree</th>
             <th>Wind Speed</th>
+            <th>Source</th>
           </tr>
         </thead>
         <tbody id="tableBody">
