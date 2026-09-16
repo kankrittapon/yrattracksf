@@ -2,6 +2,7 @@ import base64
 import json
 import math
 import re
+import struct
 from dataclasses import dataclass
 from typing import Any
 
@@ -103,6 +104,76 @@ def normalize_wind(instrument: dict[str, Any]) -> dict[str, Any]:
         "captured_at_ms": _integer(runtime, 22),
         "received_at_ms": _integer(runtime, 23),
         "raw_runtime": runtime,
+    }
+
+
+def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
+    result = 0
+    shift = 0
+    while True:
+        byte = buf[pos]
+        pos += 1
+        result |= (byte & 0x7F) << shift
+        if not (byte & 0x80):
+            return result, pos
+        shift += 7
+
+
+def _parse_protobuf_fields(buf: bytes) -> dict[int, Any]:
+    """Minimal protobuf wire-format reader: field number -> decoded scalar/bytes.
+
+    Only decodes what BUOY_DATA frames need (varint, fixed32 float,
+    fixed64 double, length-delimited bytes) - not a general protobuf
+    library, just enough to read the fields this stream actually sends.
+    """
+    fields: dict[int, Any] = {}
+    pos = 0
+    while pos < len(buf):
+        tag, pos = _read_varint(buf, pos)
+        field_no, wire_type = tag >> 3, tag & 0x7
+        if wire_type == 0:
+            fields[field_no], pos = _read_varint(buf, pos)
+        elif wire_type == 1:
+            fields[field_no] = struct.unpack_from("<d", buf, pos)[0]
+            pos += 8
+        elif wire_type == 2:
+            length, pos = _read_varint(buf, pos)
+            fields[field_no] = buf[pos:pos + length]
+            pos += length
+        elif wire_type == 5:
+            fields[field_no] = struct.unpack_from("<f", buf, pos)[0]
+            pos += 4
+        else:
+            raise ValueError(f"Unsupported protobuf wire type {wire_type}")
+    return fields
+
+
+def decode_buoy_frame(binary: bytes) -> dict[str, Any] | None:
+    """Decode a `BUOY_DATA_<raceCd>` WebSocket binary frame into a wind reading.
+
+    Wire format (reverse-engineered from the live feed, not a published
+    schema): a 2-byte opaque prefix, then protobuf field 1 (length-delimited)
+    wraps the actual record. Record field N corresponds exactly to REST
+    `getRaceDatas` runtime array index (N-1) - e.g. field 11 (float) is the
+    same instantaneous speed as runtime[10], field 17 (float) the same
+    direction as runtime[16]. See normalize_wind() for the REST equivalent.
+    """
+    try:
+        outer = _parse_protobuf_fields(binary[2:])
+        record = _parse_protobuf_fields(outer[1])
+    except (KeyError, IndexError, ValueError, struct.error):
+        return None
+    device_cd = record.get(4)
+    if isinstance(device_cd, (bytes, bytearray)):
+        device_cd = device_cd.decode("ascii", errors="replace")
+    return {
+        "wind_instrument_cd": device_cd,
+        "speed_knots": record.get(11),
+        "direction_degree": record.get(17),
+        "latitude": record.get(18),
+        "longitude": record.get(19),
+        "captured_at_ms": record.get(23),
+        "received_at_ms": record.get(24),
     }
 
 
