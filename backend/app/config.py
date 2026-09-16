@@ -109,6 +109,7 @@ class Settings(BaseSettings):
     wind_auto_fresh_seconds: int = 60
     wind_auto_stale_seconds: int = 120
     wind_auto_post_interval_seconds: float = 30.0
+    wind_auto_speed_smooth_seconds: float = 15.0
     wind_auto_exec_url: str = ""
     wind_auto_ingest_token: str = ""
     wind_auto_timeout_seconds: float = 10.0

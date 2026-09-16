@@ -1,0 +1,135 @@
+<script>
+  let currentMode = 'Realtime';
+  let currentBoatClass = null;
+  let syncTimer;
+
+  // เริ่มทำงานเมื่อโหลดหน้าเสร็จ
+  window.onload = () => {
+    google.script.run
+      .withSuccessHandler((classes) => {
+        renderBoatClassOptions(classes);
+        currentBoatClass = 'ALL'; // ค่าเริ่มต้น = ดูข้อมูลรวมทุกประเภทเรือ
+        fetchWindData(currentBoatClass, currentMode);
+        startAutoSync();
+      })
+      .getBoatClasses();
+  };
+
+  /**
+   * วาดเมนูเลือกประเภทเรือ (กดแล้วมีเมนูย่อย Realtime/3min/5min ต่อท้าย)
+   * ปุ่ม "ทั้งหมด" อยู่ตัวแรกเสมอ เอาไว้ดูข้อมูลรวมทุกประเภทเรือแบบเดิม
+   */
+  function renderBoatClassOptions(classes) {
+    const list = document.getElementById('classSelector');
+    if (!list) return;
+
+    const allPill = `
+      <li class="nav-item">
+        <button class="nav-link class-link active" data-class="ALL" onclick="changeBoatClass('ALL')">ทั้งหมด</button>
+      </li>`;
+
+    const classPills = (classes || []).map(c => `
+      <li class="nav-item">
+        <button class="nav-link class-link" data-class="${c}" onclick="changeBoatClass('${c}')">${c}</button>
+      </li>
+    `).join('');
+
+    list.innerHTML = allPill + classPills;
+  }
+
+  /**
+   * เปลี่ยนประเภทเรือที่กำลังดู
+   */
+  function changeBoatClass(boatClass) {
+    if (currentBoatClass === boatClass) return;
+    currentBoatClass = boatClass;
+
+    document.querySelectorAll('.class-link').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.class === boatClass);
+    });
+
+    document.getElementById('loader').style.display = 'flex';
+    fetchWindData(currentBoatClass, currentMode);
+  }
+
+  /**
+   * เปลี่ยนโหมดการแสดงผล (Realtime / 3min Data / 5min Data)
+   */
+  function changeMode(mode) {
+    if (currentMode === mode) return;
+    currentMode = mode;
+
+    // อัปเดต UI ของปุ่มโหมด (แยกจากปุ่มประเภทเรือด้วย class .mode-link)
+    const buttons = document.querySelectorAll('.mode-link');
+    buttons.forEach(btn => {
+      btn.classList.toggle('active', btn.innerText === mode);
+    });
+
+    // แสดงตัวโหลดเฉพาะตอนเปลี่ยนโหมดมือ (เพื่อให้ดูชัดเจน)
+    document.getElementById('loader').style.display = 'flex';
+    fetchWindData(currentBoatClass, mode);
+  }
+
+  /**
+   * ดึงข้อมูลจากฝั่ง Server
+   */
+  function fetchWindData(boatClass, mode, isSilent = false) {
+    if (!boatClass) return;
+    if (!isSilent) {
+      document.getElementById('tableBody').style.opacity = '0.5';
+    }
+
+    google.script.run
+      .withSuccessHandler((data) => {
+        renderTable(data);
+        renderSummary(data);
+        document.getElementById('loader').style.display = 'none';
+        document.getElementById('tableBody').style.opacity = '1';
+      })
+      .getWindData(boatClass, mode);
+  }
+
+  /**
+   * วาดตารางข้อมูล
+   */
+  function renderTable(data) {
+    if (data.error) {
+      console.error(data.error);
+      return;
+    }
+
+    const tbody = document.getElementById('tableBody');
+    const html = data.rows.map((row, index) => `
+      <tr class="${index === 0 ? 'new-row' : ''}">
+        <td class="text-muted small">${row[0]}</td>
+        <td class="fw-bold">${row[1]}</td>
+        <td class="text-primary fw-bold">${row[2]}</td>
+      </tr>
+    `).join('');
+    
+    tbody.innerHTML = html;
+  }
+
+  /**
+   * วาดส่วนสรุปท้ายตาราง
+   */
+  function renderSummary(data) {
+    if (data.error) return;
+
+    document.getElementById('valAvgSpeed').innerText = data.summary.speed;
+    document.getElementById('valAvgDegree').innerText = data.summary.degree;
+    document.getElementById('labelSpeed').innerText = data.summary.label;
+    document.getElementById('labelDegree').innerText = data.summary.label;
+  }
+
+  /**
+   * เริ่มระบบ Auto Sync ข้อมูลทุก 10 วินาที
+   */
+  function startAutoSync() {
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = setInterval(() => {
+      console.log('Syncing: ' + currentBoatClass + ' / ' + currentMode);
+      fetchWindData(currentBoatClass, currentMode, true); // true = รันเงียบๆ ไม่โชว์ตัวโหลด
+    }, 10000); // 10 วินาที
+  }
+</script>

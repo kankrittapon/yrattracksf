@@ -14,6 +14,7 @@ is deployed and WIND_AUTO_EXEC_URL/WIND_AUTO_INGEST_TOKEN are set.
 
 import asyncio
 import logging
+from collections import deque
 from dataclasses import dataclass, field
 from time import time
 from typing import Any
@@ -121,6 +122,23 @@ def format_event(match_name: Any, race_name: Any, rounds: Any) -> str:
     return label.replace(",", " ") or "SailFish Race"
 
 
+def smoothed_speed(state: "_RaceState", speed: float, now: float, window_seconds: float) -> float:
+    """Rolling average of raw instantaneous speed readings over `window_seconds`.
+
+    SailFish's own compass widget displays a damped/averaged reading (its
+    exact formula isn't reverse-engineered), while the raw REST snapshot is
+    a single instantaneous sample that jumps around a lot in light wind.
+    Averaging our own recent samples won't match their number exactly, but
+    keeps posted values from swinging wildly between two 3s-apart polls.
+    """
+    state.speed_samples.append((now, speed))
+    cutoff = now - window_seconds
+    while state.speed_samples and state.speed_samples[0][0] < cutoff:
+        state.speed_samples.popleft()
+    total = sum(value for _, value in state.speed_samples)
+    return total / len(state.speed_samples)
+
+
 def pick_main_instrument(instruments: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Prefer the roll_type == 'main' instrument, else the first one."""
     if not instruments:
@@ -138,6 +156,7 @@ class _RaceState:
     last_post_at: float = 0.0
     last_degree: float | None = None
     last_speed: float | None = None
+    speed_samples: deque[tuple[float, float]] = field(default_factory=deque)
 
 
 @dataclass
@@ -175,7 +194,8 @@ class WindAutoPublisher:
             return
         self._stop.clear()
         self._http = httpx.AsyncClient(
-            timeout=httpx.Timeout(self.settings.wind_auto_timeout_seconds)
+            timeout=httpx.Timeout(self.settings.wind_auto_timeout_seconds),
+            follow_redirects=True,
         )
         self._task = asyncio.create_task(self._run(), name="wind-auto")
 
@@ -304,6 +324,7 @@ class WindAutoPublisher:
             snapshot.get("matchName"), snapshot.get("raceName"), snapshot.get("rounds")
         )
         now = time()
+        speed = smoothed_speed(state, speed, now, self.settings.wind_auto_speed_smooth_seconds)
         changed = (
             state.last_degree is None
             or abs(degree - state.last_degree) >= 1.0
