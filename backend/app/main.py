@@ -60,6 +60,7 @@ from .security import (
     public_catalog_rate_limit,
     public_history_rate_limit,
     public_metadata_rate_limit,
+    public_wind_current_rate_limit,
 )
 
 # Rate-limit key stash dependencies: each wraps the SAME auth callable the
@@ -623,6 +624,20 @@ async def public_archive_athlete_history(
     result = [dict(row) for row in rows]
     archive_history_cache.set(cache_key, result)
     return result
+
+
+@app.get("/public/wind/current", dependencies=[Depends(public_wind_current_rate_limit)])
+async def public_wind_current() -> dict[str, Any]:
+    """Latest live wind reading per match, straight from wind_auto's
+    in-memory state - not the Google Sheet (which lags: smoothed, posted
+    only on a meaningful change or every wind_auto_post_interval_seconds).
+    Meant to be polled by the Apps Script wind dashboard server-side
+    (UrlFetchApp), not a browser, so no CORS setup is needed here.
+    No-op / empty list if WIND_AUTO_ENABLED=false or nothing is live."""
+    wind_auto: WindAutoPublisher | None = getattr(app.state, "wind_auto", None)
+    if wind_auto is None:
+        return {"matches": []}
+    return {"matches": wind_auto.current_readings()}
 
 
 MAX_TRACK_POINTS = 5000

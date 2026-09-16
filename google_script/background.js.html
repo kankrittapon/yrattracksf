@@ -4,11 +4,69 @@
   let sortAscending = false; // false = newest first (ตามที่ getWindData ส่งมา)
   let lastData = null;
 
+  let liveNowTimer;
+
   // เริ่มทำงานเมื่อโหลดหน้าเสร็จ
   window.onload = () => {
     fetchWindData(currentMode);
     startAutoSync();
+    fetchLiveNow();
+    startLiveNowSync();
   };
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /**
+   * ดึงค่าลม "ตอนนี้จริงๆ" ตรงจาก backend (getLiveWindNow ยิง UrlFetchApp
+   * ฝั่ง server ไม่ผ่านชีต) — คนละ endpoint กับตารางด้านล่างที่ยังอ่านจาก
+   * ชีตตามเดิม (สำหรับดูย้อนหลัง/ค่าเฉลี่ย)
+   */
+  function fetchLiveNow() {
+    google.script.run
+      .withSuccessHandler(renderLiveNow)
+      .withFailureHandler((err) => renderLiveNowError(String(err)))
+      .getLiveWindNow();
+  }
+
+  function renderLiveNow(result) {
+    const body = document.getElementById('liveNowBody');
+    if (!result || !result.ok) {
+      renderLiveNowError(result ? result.reason : 'ไม่ทราบสาเหตุ');
+      return;
+    }
+    const matches = result.matches || [];
+    if (matches.length === 0) {
+      body.innerHTML = '<span class="text-muted small">ยังไม่มีทุ่นลมไหน live อยู่ตอนนี้</span>';
+      return;
+    }
+    body.innerHTML = matches.map(m => `
+      <div class="live-row">
+        <div>
+          <span class="live-pulse"></span>
+          <span class="live-match-name">${escapeHtml(m.match_name || 'SailFish')}</span>
+          <span class="text-muted small">(${escapeHtml(m.source || '')})</span>
+        </div>
+        <div class="text-end">
+          <span class="live-values">${escapeHtml(m.degree_text || '-')} · ${Number(m.speed_kts).toFixed(1)} kt</span>
+          <div class="live-age">${Number(m.age_seconds).toFixed(0)} วิที่แล้ว</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderLiveNowError(reason) {
+    document.getElementById('liveNowBody').innerHTML =
+      `<span class="text-muted small">ดึงค่าลมสดไม่ได้: ${escapeHtml(reason || '')}</span>`;
+  }
+
+  function startLiveNowSync() {
+    if (liveNowTimer) clearInterval(liveNowTimer);
+    liveNowTimer = setInterval(fetchLiveNow, 4000); // ไวกว่าตารางเพราะไม่ผ่านชีต
+  }
 
   /**
    * เปลี่ยนโหมดการแสดงผล (Realtime / 3min Data / 5min Data)

@@ -12,6 +12,10 @@
  *   Execute as: Me, Who has access: Anyone
  * ตั้งค่า: Project Settings > Script Properties >
  *   WIND_INGEST_TOKEN = <token ยาวๆ ตั้งเอง ใช้ร่วมกับ backend .env>
+ *   WIND_LIVE_URL = <URL ของ backend GET /public/wind/current เช่น
+ *     https://<โดเมน cloudflared tunnel>/public/wind/current>
+ *     ใช้สำหรับปุ่ม "ตอนนี้จริงๆ" บนหน้าเว็บ (getLiveWindNow) - ถ้าไม่ตั้ง
+ *     ไว้ ปุ่มนั้นจะโชว์ "ยังไม่ตั้งค่า" เฉยๆ ไม่กระทบอย่างอื่น
  * Trigger: Triggers > ลบ trigger clearDailyResponses รายวันเดิม >
  *   สร้าง trigger รายวันเรียก clearResponses48h แทน
  * ==========================================================================
@@ -99,6 +103,40 @@ function doPost(e) {
     return windJsonOut({ok: false, reason: String(err).slice(0, 200)});
   } finally {
     lock.releaseLock();
+  }
+}
+
+/**
+ * ดึงค่าลม "ตอนนี้จริงๆ" ตรงจาก backend (ไม่ผ่านชีต ไม่มี lag จาก
+ * สูตร/สมูท/รอบ poll ของ appendRow) — เรียกจาก background.js.html ผ่าน
+ * google.script.run เป็นระยะ ฝั่งนี้ยิง UrlFetchApp เอง (server-to-server)
+ * เลยไม่ติด CORS แบบที่ browser fetch ตรงๆ จะเจอ
+ *
+ * ต้องตั้ง Script Properties > WIND_LIVE_URL ไว้ก่อน (ดู comment บนสุดไฟล์)
+ * คืนค่า {ok:true, matches:[...]} หรือ {ok:false, reason:"..."} เสมอ ไม่
+ * throw ออกไปให้ client เห็น error ดิบๆ
+ */
+function getLiveWindNow() {
+  var url = PropertiesService.getScriptProperties().getProperty("WIND_LIVE_URL");
+  if (!url) {
+    return {ok: false, reason: "WIND_LIVE_URL ยังไม่ได้ตั้งใน Script Properties"};
+  }
+  try {
+    // Apps Script's UrlFetchApp ไม่มี option ตั้ง timeout เอง (fix ~ไม่กี่สิบ
+    // วิของแพลตฟอร์ม) - muteHttpExceptions กันแค่ throw ตอน backend ตอบ
+    // non-2xx ไม่ได้ช่วยเรื่อง timeout ถ้า backend ค้าง/ล่มแบบไม่ตอบเลย
+    // request นี้จะรอจน Apps Script ตัดเองตามค่า default ของแพลตฟอร์ม
+    var response = UrlFetchApp.fetch(url, {
+      method: "get",
+      muteHttpExceptions: true,
+    });
+    if (response.getResponseCode() !== 200) {
+      return {ok: false, reason: "backend ตอบ HTTP " + response.getResponseCode()};
+    }
+    var body = JSON.parse(response.getContentText());
+    return {ok: true, matches: body.matches || []};
+  } catch (err) {
+    return {ok: false, reason: String(err).slice(0, 200)};
   }
 }
 

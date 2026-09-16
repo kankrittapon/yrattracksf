@@ -153,3 +153,9 @@ auth_session_rate_limit = SimpleRateLimiter(limit=60, window_seconds=60, key_fun
 # against a leaked token being used to flood the pipeline - the 1000
 # items/call cap in app/hawkcast.py remains the primary bound.
 hawkcast_ingest_rate_limit = SimpleRateLimiter(limit=120, window_seconds=60, key_func=_global_key)
+
+# Wind-auto "current reading" snapshot: called server-side by the Apps
+# Script wind dashboard (UrlFetchApp, not a browser fetch - no CORS
+# involved), polled every few seconds. Cheap (in-memory dict read, no
+# SailFish/DB round-trip), sized generously.
+public_wind_current_rate_limit = SimpleRateLimiter(limit=300, window_seconds=60, key_func=_global_key)

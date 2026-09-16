@@ -143,6 +143,11 @@ class _MatchState:
     last_degree: float | None = None
     last_speed: float | None = None
     speed_samples: deque[tuple[float, float]] = field(default_factory=deque)
+    # Updated on every fresh WS frame regardless of whether it was posted to
+    # the sheet (posting is throttled; this isn't - see current_readings()).
+    live_degree: float | None = None
+    live_speed: float | None = None
+    live_updated_at: float = 0.0
 
 
 @dataclass
@@ -388,6 +393,11 @@ class WindAutoPublisher:
         source = format_source(race.get("raceName"), race.get("rounds"))
         now = time()
         speed = smoothed_speed(state, speed, now, self.settings.wind_auto_speed_smooth_seconds)
+        # Every fresh frame updates the "live now" fields, independent of
+        # the post-to-sheet throttle below - current_readings() reads these.
+        state.live_degree = degree
+        state.live_speed = speed
+        state.live_updated_at = now
         changed = (
             state.last_degree is None
             or abs(degree - state.last_degree) >= 1.0
@@ -403,6 +413,34 @@ class WindAutoPublisher:
             state.last_post_at = now
             state.last_degree = degree
             state.last_speed = speed
+
+    def current_readings(self) -> list[dict[str, Any]]:
+        """Snapshot of the latest live reading per match, for a realtime endpoint.
+
+        Unlike the posted sheet rows (throttled - only on a meaningful
+        change or every wind_auto_post_interval_seconds), this reflects
+        the newest WS frame for each match, whatever it was. A match drops
+        out once its buoy goes stale (age > wind_auto_stale_seconds).
+        """
+        now = time()
+        readings: list[dict[str, Any]] = []
+        for match_cd, state in self._states.items():
+            if not state.active or state.live_degree is None or state.live_speed is None:
+                continue
+            match = self._matches.get(match_cd)
+            if match is None:
+                continue
+            race = match["race"]
+            readings.append({
+                "match_cd": match_cd,
+                "match_name": match.get("match_name"),
+                "source": format_source(race.get("raceName"), race.get("rounds")),
+                "degree": state.live_degree,
+                "degree_text": format_degree_th(state.live_degree),
+                "speed_kts": round(state.live_speed, 2),
+                "age_seconds": round(max(0.0, now - state.live_updated_at), 1),
+            })
+        return readings
 
     async def _post(
         self, match_cd: str, event: str, degree: float, speed: float, source: str

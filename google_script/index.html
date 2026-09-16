@@ -41,6 +41,15 @@
     .avg-value { font-size: 1.8rem; font-weight: 700; display: block; line-height: 1.2; }
     .avg-label { font-size: 0.75rem; text-transform: uppercase; opacity: 0.8; letter-spacing: 1px; }
 
+    /* Live Now card */
+    .live-pulse { width: 8px; height: 8px; border-radius: 50%; background: #34a853; display: inline-block; animation: live-pulse 1.5s infinite; }
+    @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgba(52,168,83,0.5); } 70% { box-shadow: 0 0 0 6px rgba(52,168,83,0); } 100% { box-shadow: 0 0 0 0 rgba(52,168,83,0); } }
+    .live-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; flex-wrap: wrap; }
+    .live-row:not(:last-child) { border-bottom: 1px solid #f1f1f1; }
+    .live-match-name { font-weight: 600; font-size: 0.9rem; }
+    .live-values { font-weight: 700; color: #1a73e8; }
+    .live-age { font-size: 0.75rem; color: #9aa0a6; }
+
     /* Loading Overlay */
     .loader-overlay {
       position: absolute; top: 0; left: 0; width: 100%; height: 100%;
@@ -53,6 +62,13 @@
 <div class="container text-center">
   <h2 class="header-title">Wind Data Station</h2>
   <p class="text-muted small mb-3">ทุ่นลมทุ่นเดียวใช้ร่วมกันทั้งสนาม — ไม่มีการแยกตามประเภทเรือ</p>
+
+  <!-- ค่าลม "ตอนนี้จริงๆ" - ดึงตรงจาก backend (ไม่ผ่านชีต ไม่มี lag จากสูตร/สมูท) -->
+  <div id="liveNowCard" class="card data-card mb-4 p-3">
+    <div id="liveNowBody">
+      <span class="text-muted small">กำลังโหลดค่าลมสด...</span>
+    </div>
+  </div>
 
   <!-- Mode Selector -->
   <!-- ชื่อปุ่มตั้งใจไม่ใช้คำว่า "Realtime" เฉยๆ เพราะทุกโหมดคือค่าเฉลี่ย

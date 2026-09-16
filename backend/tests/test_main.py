@@ -1,4 +1,4 @@
-from app.main import _arm_race, _public_archived_race, app, sync_races
+from app.main import _arm_race, _public_archived_race, app, public_wind_current, sync_races
 from app.schemas import Principal, RaceSyncRequest
 
 
@@ -142,3 +142,22 @@ async def test_public_archived_race_none_when_race_missing() -> None:
     app.state.local_repository = FakeRepository({"races": []})
 
     assert await _public_archived_race("race-1") is None
+
+
+async def test_public_wind_current_returns_empty_when_wind_auto_unset() -> None:
+    if hasattr(app.state, "wind_auto"):
+        del app.state.wind_auto
+
+    assert await public_wind_current() == {"matches": []}
+
+
+async def test_public_wind_current_delegates_to_wind_auto() -> None:
+    class FakeWindAuto:
+        def current_readings(self):
+            return [{"match_cd": "m1", "speed_kts": 5.0}]
+
+    app.state.wind_auto = FakeWindAuto()
+    try:
+        assert await public_wind_current() == {"matches": [{"match_cd": "m1", "speed_kts": 5.0}]}
+    finally:
+        del app.state.wind_auto

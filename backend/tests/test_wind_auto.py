@@ -221,3 +221,33 @@ async def test_discover_failure_keeps_previous_matches() -> None:
     publisher.sailfish = BrokenSailfish()
     await publisher._discover()
     assert publisher._matches == previous
+
+
+async def test_current_readings_updates_every_frame_not_just_on_post() -> None:
+    # The sheet-posting path throttles (only on a meaningful change or
+    # every wind_auto_post_interval_seconds) - current_readings() must NOT
+    # inherit that throttle, since it's meant to back a realtime endpoint.
+    publisher, captured = _publisher(wind_auto_post_interval_seconds=999.0)
+    now_ms = int(time() * 1000)
+
+    await publisher._process_wind_reading("m1", _wind(degree=100.0, speed=5.0, captured_ms=now_ms))
+    assert len(captured.requests) == 1  # first frame always posts (state.last_degree was None)
+
+    # A tiny change that wouldn't clear the post threshold, and posting is
+    # throttled to 999s - but current_readings() should reflect it anyway.
+    await publisher._process_wind_reading(
+        "m1", _wind(degree=100.3, speed=5.02, captured_ms=now_ms + 1000)
+    )
+    assert len(captured.requests) == 1  # still not posted again
+
+    readings = publisher.current_readings()
+    assert len(readings) == 1
+    assert readings[0]["match_cd"] == "m1"
+    assert readings[0]["degree"] == pytest.approx(100.3)
+    assert readings[0]["source"] == "Fleet A R13"
+    assert "age_seconds" in readings[0]
+
+
+async def test_current_readings_excludes_inactive_matches() -> None:
+    publisher, _ = _publisher()
+    assert publisher.current_readings() == []
