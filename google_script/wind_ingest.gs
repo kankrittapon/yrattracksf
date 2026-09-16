@@ -148,8 +148,12 @@ function clearRawNow() {
 }
 
 /**
- * ลบแถวข้อมูลดิบทั้งหมด (เหลือแค่ header) — ใช้ deleteRows (ไม่ใช่ clear)
- * เพื่อไม่ให้ค่าที่ backend/ฟอร์ม append ต่อไปตกไปแถวล่างสุดที่เคยมีของเดิม
+ * ลบแถวข้อมูลดิบทั้งหมด (เหลือแค่ header) — ใช้ clearContent() ไม่ใช่
+ * deleteRows() เพราะ Sheets ไม่ยอมให้ deleteRows จนไม่เหลือแถวที่ไม่ frozen
+ * เลยสักแถว (error: "not possible to delete all non-frozen rows") ถ้า
+ * ชีตไม่มีแถวว่างเผื่อไว้ท้ายชีตพอ — clearContent() ไม่มีข้อจำกัดนี้ และ
+ * appendRow() ของ doPost() ใช้ getLastRow() (นับจากเนื้อหา ไม่ใช่ row จริง)
+ * เลยยังต่อแถวถัดจาก header ได้ปกติแม้แถวล่างๆ จะยังว่างเปล่าอยู่ในชีต
  */
 function clearRawRows_() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(WIND_RAW_SHEET);
@@ -157,7 +161,8 @@ function clearRawRows_() {
     return;
   }
   var lastRow = sheet.getLastRow();
-  if (lastRow > 1) {
-    sheet.deleteRows(2, lastRow - 1);
+  var lastCol = sheet.getLastColumn();
+  if (lastRow > 1 && lastCol > 0) {
+    sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
   }
 }
