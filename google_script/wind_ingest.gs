@@ -106,7 +106,6 @@ function doPost(e) {
  * ล้างชีตดิบทุก 48 ชม. (แทน clearDailyResponses รายวัน)
  * ใช้ trigger รายวันเหมือนเดิม แต่ข้ามถ้ายังไม่ครบ 48 ชม. นับจากครั้งก่อน
  * (Apps Script ตั้ง trigger แบบวันเว้นวันตรงๆ ไม่ได้)
- * หมายเหตุ: ใช้ deleteRows (ไม่ใช่ clear) เพื่อไม่ให้ฟอร์ม append ตกไปแถวล่างสุด
  */
 function clearResponses48h() {
   var props = PropertiesService.getScriptProperties();
@@ -114,6 +113,45 @@ function clearResponses48h() {
   if (Date.now() - last < 48 * 60 * 60 * 1000) {
     return;
   }
+  clearRawRows_();
+  props.setProperty("WIND_LAST_CLEAR_MS", String(Date.now()));
+}
+
+/**
+ * ล้างข้อมูลดิบทันที ไม่รอ 48 ชม. — เรียกจากเมนู "จัดการข้อมูลลม" บนสเปรดชีต
+ * (ดู onOpen() ใน main.gs) มี dialog ถามยืนยันก่อนลบเสมอ กันมือลั่น
+ */
+function clearRawNow() {
+  var ui = SpreadsheetApp.getUi();
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(WIND_RAW_SHEET);
+  var rowCount = sheet ? Math.max(0, sheet.getLastRow() - 1) : 0;
+
+  if (!sheet || rowCount === 0) {
+    ui.alert("ไม่มีข้อมูลดิบให้ล้างตอนนี้");
+    return;
+  }
+
+  var response = ui.alert(
+    "ล้างข้อมูลลมดิบทันที",
+    "จะลบข้อมูลดิบทั้งหมด " + rowCount + " แถว ออกจากชีต \"" + WIND_RAW_SHEET + "\"\n" +
+    "(ไม่กระทบชีต Realtime/3min Data/5min Data เพราะดึงจากชีตนี้แบบสูตร จะว่างไปเองตามข้อมูลดิบ)\n\n" +
+    "ยืนยันลบเลยไหม? กู้คืนไม่ได้",
+    ui.ButtonSet.YES_NO
+  );
+  if (response !== ui.Button.YES) {
+    return;
+  }
+
+  clearRawRows_();
+  PropertiesService.getScriptProperties().setProperty("WIND_LAST_CLEAR_MS", String(Date.now()));
+  ui.alert("ล้างข้อมูลดิบ " + rowCount + " แถวเรียบร้อยแล้ว");
+}
+
+/**
+ * ลบแถวข้อมูลดิบทั้งหมด (เหลือแค่ header) — ใช้ deleteRows (ไม่ใช่ clear)
+ * เพื่อไม่ให้ค่าที่ backend/ฟอร์ม append ต่อไปตกไปแถวล่างสุดที่เคยมีของเดิม
+ */
+function clearRawRows_() {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(WIND_RAW_SHEET);
   if (!sheet) {
     return;
@@ -122,5 +160,4 @@ function clearResponses48h() {
   if (lastRow > 1) {
     sheet.deleteRows(2, lastRow - 1);
   }
-  props.setProperty("WIND_LAST_CLEAR_MS", String(Date.now()));
 }

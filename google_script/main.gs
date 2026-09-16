@@ -1,4 +1,18 @@
 /**
+ * สร้างเมนูเองบนแถบเมนูสเปรดชีต (Google ไม่ให้เสียบปุ่มเข้าเมนู Tools ของ
+ * จริงได้ ต้องสร้างเมนูของตัวเองแทน จะไปโผล่ข้างๆ Extensions/Help)
+ * รันอัตโนมัติทุกครั้งที่เปิดสเปรดชีต (simple trigger)
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu("จัดการข้อมูลลม")
+    .addItem("ล้างข้อมูลดิบเดี๋ยวนี้...", "clearRawNow")
+    .addSeparator()
+    .addItem("รีเซ็ตชีตทั้งหมด (Setup ใหม่)", "setupWindSheets")
+    .addToUi();
+}
+
+/**
  * ฟังก์ชันหลักในการแสดงผลหน้าเว็บ
  */
 function doGet() {
