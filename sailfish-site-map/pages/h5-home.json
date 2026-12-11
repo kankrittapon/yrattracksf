@@ -1,0 +1,59 @@
+{
+ "name": "h5-home",
+ "url": "https://www.saill.cn/sf-cloud-h5/",
+ "final_url": "https://www.saill.cn/sf-cloud-h5/#/",
+ "dom": {
+  "title": "登 录",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [],
+  "links": [],
+  "inputs": [
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "uni-view:nth-of-type(1) > uni-input > div > input",
+    "tag": "input",
+    "classes": "uni-input-input",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": null,
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "uni-view:nth-of-type(2) > uni-input > div > input",
+    "tag": "input",
+    "classes": "uni-input-input",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": null,
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "uni-view:nth-of-type(3) > uni-input > div > input",
+    "tag": "input",
+    "classes": "uni-input-input",
+    "type": "password",
+    "name": null,
+    "placeholder": null,
+    "form_label": null,
+    "readonly": false
+   }
+  ],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": []
+}

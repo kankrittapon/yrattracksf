@@ -1,0 +1,37 @@
+{
+ "name": "ntp-server",
+ "url": "https://www.saill.cn/sf-admin/ntp-server",
+ "final_url": "https://www.saill.cn/sf-admin/ntp-server",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [],
+  "links": [],
+  "inputs": [],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  }
+ ]
+}

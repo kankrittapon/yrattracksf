@@ -1,0 +1,389 @@
+{
+ "name": "index",
+ "url": "https://www.saill.cn/sf-admin/index",
+ "final_url": "https://www.saill.cn/sf-admin/index",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [
+   {
+    "kind": "menu",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a > li.el-menu-item",
+    "tag": "li",
+    "classes": "el-menu-item is-active submenu-title-noDropdown",
+    "href": "/sf-admin/index"
+   },
+   {
+    "kind": "menu",
+    "text": "Event",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(2) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "Device",
+    "selector": "div:nth-of-type(3) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "System",
+    "selector": "div:nth-of-type(4) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   }
+  ],
+  "tabs": [
+   {
+    "kind": "tab",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > span",
+    "tag": "span",
+    "classes": "tags-view-item router-link-exact-active router-link-active active"
+   }
+  ],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(4) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(6) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "THA",
+    "selector": "div.el-dropdown:nth-of-type(7) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "avatar-wrapper el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button[title=\"Previous month\"]",
+    "tag": "button",
+    "classes": "fc-prev-button fc-button fc-button-primary"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button[title=\"Next month\"]",
+    "tag": "button",
+    "classes": "fc-next-button fc-button fc-button-primary"
+   },
+   {
+    "kind": "button",
+    "text": "today",
+    "selector": "button[title=\"This month\"]",
+    "tag": "button",
+    "classes": "fc-today-button fc-button fc-button-primary"
+   },
+   {
+    "kind": "button",
+    "text": "month",
+    "selector": "button[title=\"month view\"]",
+    "tag": "button",
+    "classes": "fc-dayGridMonth-button fc-button fc-button-primary fc-button-active"
+   },
+   {
+    "kind": "button",
+    "text": "list",
+    "selector": "button[title=\"list view\"]",
+    "tag": "button",
+    "classes": "fc-listWeek-button fc-button fc-button-primary"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "selector": "div:nth-of-type(2) > div:nth-of-type(2) > div > div > div > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small is-plain"
+   },
+   {
+    "kind": "button",
+    "text": "Reset",
+    "selector": "div:nth-of-type(2) > div:nth-of-type(2) > div > div > div > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small is-plain"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "Sailfish Events",
+    "selector": "a.sidebar-logo-link",
+    "tag": "a",
+    "classes": "sidebar-logo-link router-link-active",
+    "href": "/sf-admin/"
+   },
+   {
+    "kind": "link",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "router-link-exact-active router-link-active",
+    "href": "/sf-admin/index"
+   }
+  ],
+  "inputs": [],
+  "selects": [
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(5) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(7) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   }
+  ],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/user/profile/get",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "username": "str",
+     "nickname": "str",
+     "remark": "NoneType",
+     "deptId": "int",
+     "postIds": [],
+     "email": "str",
+     "mobile": "str",
+     "sex": "int",
+     "avatar": "str",
+     "id": "int",
+     "status": "int",
+     "loginIp": "str",
+     "loginDate": "int",
+     "createTime": "int",
+     "roles": [
+      {
+       "id": "int",
+       "name": "str"
+      }
+     ],
+     "dept": {
+      "id": "int",
+      "name": "str"
+     },
+     "posts": "NoneType",
+     "socialUsers": []
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/user-calendar/page",
+   "query_keys": [
+    "endDate",
+    "pageSize",
+    "startDate"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/getVisibleApps",
+   "query_keys": [],
+   "status": 200,
+   "code": 200,
+   "shape": {
+    "code": "int",
+    "msg": "str",
+    "data": "NoneType",
+    "success": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/notify-message/get-unread-count",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": "int",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/notice/page",
+   "query_keys": [
+    "pageNum",
+    "pageSize",
+    "status"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  }
+ ]
+}

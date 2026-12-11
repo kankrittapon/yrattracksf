@@ -1,0 +1,68 @@
+{
+ "name": "customer-match-list",
+ "url": "https://www.saill.cn/sf-admin/customer-match-list",
+ "final_url": "https://www.saill.cn/sf-admin/customer-match-list",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [],
+  "links": [],
+  "inputs": [],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/customer-match/open/match-list",
+   "query_keys": [
+    "isAsc",
+    "orderByColumn",
+    "pageNo",
+    "pageSize"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/customer/open/get-customer",
+   "query_keys": [
+    "customerCd"
+   ],
+   "status": 200,
+   "code": 500,
+   "shape": {
+    "code": "int",
+    "data": "NoneType",
+    "msg": "str"
+   }
+  }
+ ]
+}

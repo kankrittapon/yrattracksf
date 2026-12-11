@@ -1,0 +1,267 @@
+{
+ "menus": [
+  {
+   "id": 2170,
+   "name_zh": "赛事管理",
+   "route": "/match_group",
+   "component": null,
+   "visible_in_sidebar": true,
+   "children": [
+    {
+     "id": 2171,
+     "name_zh": "赛事列表",
+     "route": "/match_group/match",
+     "component": "match/match/index",
+     "visible_in_sidebar": true,
+     "children": []
+    },
+    {
+     "id": 2218,
+     "name_zh": "比赛管理",
+     "route": "/match_group/race",
+     "component": "match/race/index",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2230,
+     "name_zh": "参数配置管理",
+     "route": "/match_group/config",
+     "component": "match/config/index",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2211,
+     "name_zh": "级别分类管理",
+     "route": "/match_group/level-classify",
+     "component": "match/levelClassify/index",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2256,
+     "name_zh": "赛事-视频记录管理",
+     "route": "/match_group/match-video-recording",
+     "component": "match/matchVideoRecording/index",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2325,
+     "name_zh": "仲裁赛事",
+     "route": "/match_group/match-arbitrate",
+     "component": "match/match/matcharbitrate",
+     "visible_in_sidebar": true,
+     "children": []
+    },
+    {
+     "id": 2326,
+     "name_zh": "仲裁比赛",
+     "route": "/match_group/race-arbitrate",
+     "component": "match/race/racearbitrate",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2304,
+     "name_zh": "字幕控制",
+     "route": "/match_group/subtitle-control",
+     "component": "match/subtitleControl/index",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2217,
+     "name_zh": "赛事主屏",
+     "route": "/match_group/match-main-screen",
+     "component": "match/match/mainscreen",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2320,
+     "name_zh": "比赛控制台",
+     "route": "/match_group/race-control",
+     "component": "match/race/control",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2323,
+     "name_zh": "比赛手机控制台",
+     "route": "/match_group/mobile-control",
+     "component": "match/race/mobile",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2324,
+     "name_zh": "比赛手机控制台详情",
+     "route": "/match_group/mobile-info-control",
+     "component": "match/race/mobileinfo",
+     "visible_in_sidebar": false,
+     "children": []
+    },
+    {
+     "id": 2341,
+     "name_zh": "比赛手机控制台-比赛数据",
+     "route": "/match_group/mobile-key-data",
+     "component": "match/race/mobilekeydata",
+     "visible_in_sidebar": false,
+     "children": []
+    }
+   ]
+  },
+  {
+   "id": 2144,
+   "name_zh": "设备管理",
+   "route": "/device",
+   "component": null,
+   "visible_in_sidebar": true,
+   "children": [
+    {
+     "id": 2163,
+     "name_zh": "设备列表",
+     "route": "/device/device",
+     "component": "device/device/index",
+     "visible_in_sidebar": true,
+     "children": []
+    },
+    {
+     "id": 2275,
+     "name_zh": "设备数据",
+     "route": "/device/devicedata",
+     "component": null,
+     "visible_in_sidebar": true,
+     "children": [
+      {
+       "id": 2269,
+       "name_zh": "GPS数据",
+       "route": "/device/devicedata/device-gps-data",
+       "component": "device/deviceGpsData/index",
+       "visible_in_sidebar": true,
+       "children": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "name_zh": "系统管理",
+   "route": "/system",
+   "component": null,
+   "visible_in_sidebar": true,
+   "children": [
+    {
+     "id": 100,
+     "name_zh": "用户管理",
+     "route": "/system/user",
+     "component": "system/user/index",
+     "visible_in_sidebar": true,
+     "children": []
+    }
+   ]
+  }
+ ],
+ "roles": [
+  "match_manager",
+  "OUT_MATCH_CONTROL"
+ ],
+ "permissions": [
+  "device:device-command:normal",
+  "device:device-gps-data:query",
+  "device:device:create",
+  "device:device:delete",
+  "device:device:export",
+  "device:device:match",
+  "device:device:position",
+  "device:device:query",
+  "device:device:update",
+  "match:config:create",
+  "match:config:delete",
+  "match:config:export",
+  "match:config:query",
+  "match:config:update",
+  "match:level-classify:query",
+  "match:match-device-pool:create",
+  "match:match-device-pool:delete",
+  "match:match-device-pool:export",
+  "match:match-device-pool:query",
+  "match:match-device-pool:update",
+  "match:match-level-team:create",
+  "match:match-level-team:delete",
+  "match:match-level-team:import",
+  "match:match-level-team:query",
+  "match:match-level-team:update",
+  "match:match-level:create",
+  "match:match-level:delete",
+  "match:match-level:query",
+  "match:match-level:update",
+  "match:match-searoute:copy-from-other-match",
+  "match:match-searoute:create",
+  "match:match-searoute:delete",
+  "match:match-searoute:export",
+  "match:match-searoute:query",
+  "match:match-searoute:update",
+  "match:match-video-recording:auto-divide",
+  "match:match-video-recording:create",
+  "match:match-video-recording:delete",
+  "match:match-video-recording:divide",
+  "match:match-video-recording:export",
+  "match:match-video-recording:query",
+  "match:match-video-recording:update",
+  "match:match-video-recording:valid-distance",
+  "match:match:arbitrate",
+  "match:match:center",
+  "match:match:create",
+  "match:match:delete",
+  "match:match:export",
+  "match:match:query",
+  "match:match:update",
+  "match:race-searoute:create",
+  "match:race-searoute:delete",
+  "match:race-searoute:export",
+  "match:race-searoute:query",
+  "match:race-searoute:update",
+  "match:race-team:create",
+  "match:race-team:delete",
+  "match:race-team:export",
+  "match:race-team:query",
+  "match:race-team:update",
+  "match:race-wind-instrument:create",
+  "match:race-wind-instrument:delete",
+  "match:race-wind-instrument:export",
+  "match:race-wind-instrument:query",
+  "match:race-wind-instrument:update",
+  "match:race-work-ship:create",
+  "match:race-work-ship:delete",
+  "match:race-work-ship:export",
+  "match:race-work-ship:query",
+  "match:race-work-ship:update",
+  "match:race:all-round-report",
+  "match:race:create",
+  "match:race:delete",
+  "match:race:export",
+  "match:race:mobile",
+  "match:race:query",
+  "match:race:ready-log",
+  "match:race:round-report",
+  "match:race:subtitle",
+  "match:race:trac-ext",
+  "match:race:update",
+  "system:user:assign-user-role",
+  "system:user:create",
+  "system:user:delete",
+  "system:user:export",
+  "system:user:import",
+  "system:user:list",
+  "system:user:query",
+  "system:user:update",
+  "system:user:update-password",
+  "uniapp:match:control",
+  "uniapp:match:device",
+  "uniapp:match:wind"
+ ]
+}

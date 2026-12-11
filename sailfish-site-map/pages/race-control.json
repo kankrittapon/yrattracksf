@@ -1,0 +1,1006 @@
+{
+ "name": "race-control",
+ "url": "https://www.saill.cn/sf-admin/match_group/race-control?raceCd=b0b4eb68c4e948a8889b46d1c38da9a3&matchCd=0d378d50d1e2449ba9131114d2b77bb6&raceName=x&rounds=R1&formalFlag=1",
+ "final_url": "https://www.saill.cn/sf-admin/match_group/race-control?raceCd=b0b4eb68c4e948a8889b46d1c38da9a3&matchCd=0d378d50d1e2449ba9131114d2b77bb6&raceName=x&rounds=R1&formalFlag=1",
+ "dom": {
+  "title": "Optimist R10",
+  "breadcrumb": [],
+  "sidebar_menu": [
+   {
+    "kind": "menu",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a > li.el-menu-item",
+    "tag": "li",
+    "classes": "el-menu-item submenu-title-noDropdown",
+    "href": "/sf-admin/index"
+   },
+   {
+    "kind": "menu",
+    "text": "Event",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(2) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "Device",
+    "selector": "div:nth-of-type(3) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "System",
+    "selector": "div:nth-of-type(4) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   }
+  ],
+  "tabs": [
+   {
+    "kind": "tab",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(1)",
+    "tag": "span",
+    "classes": "tags-view-item"
+   },
+   {
+    "kind": "tab",
+    "text": "比赛控制台",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(2)",
+    "tag": "span",
+    "classes": "tags-view-item router-link-exact-active router-link-active active"
+   }
+  ],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(4) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(6) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "THA",
+    "selector": "div.el-dropdown:nth-of-type(7) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "avatar-wrapper el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "Start Sailing",
+    "selector": "div.el-col.el-col-12:nth-of-type(1) > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "Race Info",
+    "selector": "button.el-button.el-button--success:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "Abandon(General Recall)",
+    "selector": "button.el-button.el-button--info",
+    "tag": "button",
+    "classes": "el-button el-button--info el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "Target Mark",
+    "selector": "div.el-col.el-col-12:nth-of-type(2) > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "Lock All Team Rankings",
+    "selector": "button.el-button.el-button--warning:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--warning el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "Copy info of offline teams",
+    "selector": "button.el-button.el-button--success:nth-of-type(3)",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "Common Command",
+    "selector": "div.el-col.el-col-9:nth-of-type(3) > div > div:nth-of-type(1) > div.el-button-group > div.el-dropdown > button.el-button.el-button--success",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--small is-disabled"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(1) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(2) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(3) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(4) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(5) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(6) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(7) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(8) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(9) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(10) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(11) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(12) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(13) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(14) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(15) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(16) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(17) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(18) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(19) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(20) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(21) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(22) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(23) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(24) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(25) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(26) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(27) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(28) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(29) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(30) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(31) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(32) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(33) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(34) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(35) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(36) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(37) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(38) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(39) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(40) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(41) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(42) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(43) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(44) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(45) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(46) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(47) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(48) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(49) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(50) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(51) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(52) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(53) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(54) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "tr.vxe-body--row:nth-of-type(55) > td.vxe-table--column.vxe-body--column:nth-of-type(7) > div.vxe-cell > div.vxe-cell--wrapper.vxe-body-cell--wrapper > div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "Common Command",
+    "selector": "div.el-col.el-col-10:nth-of-type(2) > div > div:nth-of-type(1) > div.el-button-group > div.el-dropdown > button.el-button.el-button--success",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--small is-disabled"
+   },
+   {
+    "kind": "button",
+    "text": "Common Command",
+    "selector": "div.el-col.el-col-12:nth-of-type(2) > div > div:nth-of-type(1) > div.el-button-group > div.el-dropdown > button.el-button.el-button--success",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--small is-disabled"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small is-plain"
+   },
+   {
+    "kind": "button",
+    "text": "Reset",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small is-plain"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "Sailfish Events",
+    "selector": "a.sidebar-logo-link",
+    "tag": "a",
+    "classes": "sidebar-logo-link router-link-active",
+    "href": "/sf-admin/"
+   },
+   {
+    "kind": "link",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "",
+    "href": "/sf-admin/index"
+   }
+  ],
+  "inputs": [],
+  "selects": [
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(5) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(7) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   }
+  ],
+  "form_items": [],
+  "tables": [
+   {
+    "selector": "div.el-col.el-col-14:nth-of-type(1) > div.el-row:nth-of-type(2) > div.vxe-table.vxe-table--render-default",
+    "columns": [
+     "Team",
+     "Sail Number",
+     "Target Mark",
+     "Device",
+     "Online",
+     "Actions"
+    ],
+    "row_count": 55,
+    "row_actions": []
+   },
+   {
+    "selector": "div.el-col.el-col-10:nth-of-type(2) > div > div.el-row:nth-of-type(2) > div.vxe-table.vxe-table--render-default",
+    "columns": [
+     "Mark Name",
+     "Rounding Direction",
+     "Status",
+     "Device",
+     "Online"
+    ],
+    "row_count": 7,
+    "row_actions": []
+   },
+   {
+    "selector": "div.el-row:nth-of-type(4) > div.vxe-table.vxe-table--render-default",
+    "columns": [
+     "Name",
+     "Device",
+     "Online"
+    ],
+    "row_count": 1,
+    "row_actions": []
+   },
+   {
+    "selector": "div.el-row:nth-of-type(6) > div.vxe-table.vxe-table--render-default",
+    "columns": [
+     "Name",
+     "Device",
+     "Online"
+    ],
+    "row_count": 0,
+    "row_actions": []
+   }
+  ],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/getVisibleApps",
+   "query_keys": [],
+   "status": 200,
+   "code": 200,
+   "shape": {
+    "code": "int",
+    "msg": "str",
+    "data": "NoneType",
+    "success": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/notify-message/get-unread-count",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": "int",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race/get",
+   "query_keys": [
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "raceCd": "str",
+     "matchCd": "str",
+     "levelCd": "str",
+     "rounds": "str",
+     "groupName": "str",
+     "raceType": "str",
+     "status": "str",
+     "readyTime": "str",
+     "startTime": "str",
+     "endTime": "str",
+     "searouteRole": "str",
+     "searouteCd": "str",
+     "searouteRoleCd": "str",
+     "viewConfig": "str",
+     "windInstruments": "str",
+     "medalFlag": "int",
+     "medalRatio": "str",
+     "currentStep": "int",
+     "stepOverFlag": "str",
+     "raceName": "str",
+     "openFlag": "str",
+     "searoute": "str",
+     "mode": "str",
+     "firstLegType": "str",
+     "windCog": "NoneType",
+     "seqId": "int",
+     "createTime": "int",
+     "replayFlag": "str",
+     "createReplayResult": "NoneType",
+     "levelClassifyLogo": "NoneType",
+     "createReplayLog": "NoneType",
+     "deviceCdList": "NoneType",
+     "lockRank": "NoneType",
+     "firstPointTime": "NoneType",
+     "firstOverTime": "NoneType",
+     "matchName": "NoneType",
+     "matchLogo": "NoneType",
+     "replayProgress": "NoneType",
+     "searouteName": "NoneType",
+     "updateTime": "int",
+     "tenantName": "NoneType",
+     "openChartFlag": "NoneType",
+     "startCheckFlag": "NoneType",
+     "buoyTimeLogInfo": "NoneType",
+     "overTeamCount": "NoneType",
+     "noRedisDataFlag": "NoneType"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-trac-ext/get",
+   "query_keys": [
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": "NoneType",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race/page",
+   "query_keys": [
+    "levelCd",
+    "pageNo",
+    "pageSize",
+    "status"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-team/list",
+   "query_keys": [
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "matchCd": "str",
+      "levelCd": "str",
+      "raceCd": "str",
+      "teamCd": "str",
+      "deviceCd": "str",
+      "raceTeamColor": "str",
+      "score": "NoneType",
+      "levelName": "str",
+      "teamName": "str",
+      "sailNo": "str",
+      "teamArea": "str",
+      "typeStyle": "str",
+      "model": "str",
+      "ext1": "str",
+      "ext2": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-work-ship/page",
+   "query_keys": [
+    "pageNo",
+    "pageSize",
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-searoute/page",
+   "query_keys": [
+    "pageNo",
+    "pageSize",
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [
+      {
+       "matchCd": "str",
+       "raceCd": "str",
+       "navigationMarkType": "str",
+       "navigationMarkName": "str",
+       "deviceCd": "str",
+       "position": "str",
+       "rollType": "NoneType",
+       "lng": "str",
+       "lat": "str",
+       "lngShow": "str",
+       "latShow": "str",
+       "typeStyle": "str",
+       "color": "str",
+       "displayFlag": "str",
+       "seqId": "int",
+       "createTime": "int"
+      }
+     ],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-wind-instrument/page",
+   "query_keys": [
+    "pageNo",
+    "pageSize",
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [
+      {
+       "matchCd": "str",
+       "raceCd": "str",
+       "windInstrumentCd": "str",
+       "windInstrumentName": "str",
+       "deviceCd": "str",
+       "rollType": "str",
+       "seqId": "int",
+       "createTime": "int"
+      }
+     ],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-team/team-runtime-list",
+   "query_keys": [
+    "raceCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [],
+    "msg": "str"
+   }
+  }
+ ]
+}

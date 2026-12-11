@@ -1,0 +1,1148 @@
+{
+ "name": "config",
+ "url": "https://www.saill.cn/sf-admin/match_group/config",
+ "final_url": "https://www.saill.cn/sf-admin/match_group/config",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [
+   {
+    "kind": "menu",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a > li.el-menu-item",
+    "tag": "li",
+    "classes": "el-menu-item submenu-title-noDropdown",
+    "href": "/sf-admin/index"
+   },
+   {
+    "kind": "menu",
+    "text": "Event",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(2) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "Device",
+    "selector": "div:nth-of-type(3) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "System",
+    "selector": "div:nth-of-type(4) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   }
+  ],
+  "tabs": [
+   {
+    "kind": "tab",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(1)",
+    "tag": "span",
+    "classes": "tags-view-item"
+   },
+   {
+    "kind": "tab",
+    "text": "参数配置管理",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(2)",
+    "tag": "span",
+    "classes": "tags-view-item router-link-exact-active router-link-active active"
+   }
+  ],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(4) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(6) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "THA",
+    "selector": "div.el-dropdown:nth-of-type(7) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "avatar-wrapper el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "搜索",
+    "selector": "div.el-form-item__content > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "重置",
+    "selector": "div.el-form-item__content > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "新增",
+    "selector": "div.el-col.el-col-1\\.5:nth-of-type(1) > button.el-button.el-button--primary",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "button.el-button.el-button--danger",
+    "tag": "button",
+    "classes": "el-button el-button--danger el-button--mini is-disabled"
+   },
+   {
+    "kind": "button",
+    "text": "导出",
+    "selector": "button.el-button.el-button--warning",
+    "tag": "button",
+    "classes": "el-button el-button--warning el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row:nth-of-type(1) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row:nth-of-type(1) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(2) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(2) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row:nth-of-type(3) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row:nth-of-type(3) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(4) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(4) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row:nth-of-type(5) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row:nth-of-type(5) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(6) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(6) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row:nth-of-type(7) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row:nth-of-type(7) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(8) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row.el-table__row--striped:nth-of-type(8) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "修改",
+    "selector": "tr.el-table__row:nth-of-type(9) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "删除",
+    "selector": "tr.el-table__row:nth-of-type(9) > td.el-table_2_column_13.el-table__cell:nth-of-type(9) > div > button.el-button.el-button--text:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--text el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-pagination > button:nth-of-type(1)",
+    "tag": "button",
+    "classes": "btn-prev"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-pagination > button:nth-of-type(2)",
+    "tag": "button",
+    "classes": "btn-next"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small is-plain"
+   },
+   {
+    "kind": "button",
+    "text": "Reset",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small is-plain"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "Sailfish Events",
+    "selector": "a.sidebar-logo-link",
+    "tag": "a",
+    "classes": "sidebar-logo-link router-link-active",
+    "href": "/sf-admin/"
+   },
+   {
+    "kind": "link",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "",
+    "href": "/sf-admin/index"
+   }
+  ],
+  "inputs": [
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请输入设定编号\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请输入设定编号",
+    "form_label": "设定编号",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请输入设定名称\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请输入设定名称",
+    "form_label": "设定名称",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请选择分类\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请选择分类",
+    "form_label": "分类",
+    "readonly": true
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请输入内容\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请输入内容",
+    "form_label": "内容",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请输入备注\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请输入备注",
+    "form_label": "备注",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"开始日期\"]",
+    "tag": "input",
+    "classes": "el-range-input",
+    "type": "text",
+    "name": null,
+    "placeholder": "开始日期",
+    "form_label": "创建时间",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"结束日期\"]",
+    "tag": "input",
+    "classes": "el-range-input",
+    "type": "text",
+    "name": null,
+    "placeholder": "结束日期",
+    "form_label": "创建时间",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Select\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "Select",
+    "form_label": null,
+    "readonly": true
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-input.el-input--medium > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "number",
+    "name": null,
+    "placeholder": null,
+    "form_label": null,
+    "readonly": false
+   }
+  ],
+  "selects": [
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-select.el-select--small",
+    "tag": "div",
+    "classes": "el-select el-select--small",
+    "form_label": "分类"
+   },
+   {
+    "kind": "widget",
+    "text": "-",
+    "selector": "div.el-date-editor.el-range-editor",
+    "tag": "div",
+    "classes": "el-date-editor el-range-editor el-input__inner el-date-editor--daterange",
+    "form_label": "创建时间"
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-select.el-select--mini",
+    "tag": "div",
+    "classes": "el-select el-select--mini",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(5) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(7) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   }
+  ],
+  "form_items": [
+   {
+    "kind": "form_item",
+    "text": "设定编号",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(1)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "设定编号"
+   },
+   {
+    "kind": "form_item",
+    "text": "设定名称",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(2)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "设定名称"
+   },
+   {
+    "kind": "form_item",
+    "text": "分类",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(3)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "分类"
+   },
+   {
+    "kind": "form_item",
+    "text": "内容",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(4)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "内容"
+   },
+   {
+    "kind": "form_item",
+    "text": "备注",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(5)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "备注"
+   },
+   {
+    "kind": "form_item",
+    "text": "创建时间 -",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(6)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "创建时间"
+   },
+   {
+    "kind": "form_item",
+    "text": "搜索重置",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(7)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": null
+   }
+  ],
+  "tables": [
+   {
+    "selector": "div.el-table.el-table--fit:nth-of-type(2)",
+    "columns": [
+     "主键",
+     "设定编号",
+     "设定名称",
+     "分类",
+     "内容",
+     "备注",
+     "创建时间",
+     "操作"
+    ],
+    "row_count": 9,
+    "row_actions": [
+     "修改",
+     "删除"
+    ]
+   }
+  ],
+  "dialogs": [],
+  "pagination": [
+   {
+    "kind": "pagination",
+    "text": "Total 9 1 Go to",
+    "selector": "div.el-pagination",
+    "tag": "div",
+    "classes": "el-pagination is-background"
+   }
+  ],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [
+  {
+   "trigger": "新增",
+   "dialogs": [
+    {
+     "kind": "dialog",
+     "text": "添加参数配置 设定编号 设定名称 分类 内容 备注 确 定取 消",
+     "selector": "div[aria-label=\"添加参数配置\"]",
+     "tag": "div",
+     "classes": "el-dialog",
+     "heading": "添加参数配置"
+    }
+   ],
+   "form_items": [
+    {
+     "kind": "form_item",
+     "text": "设定编号",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(1)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": "设定编号"
+    },
+    {
+     "kind": "form_item",
+     "text": "设定名称",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(2)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": "设定名称"
+    },
+    {
+     "kind": "form_item",
+     "text": "分类",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(3)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": "分类"
+    },
+    {
+     "kind": "form_item",
+     "text": "内容",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(4)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": "内容"
+    },
+    {
+     "kind": "form_item",
+     "text": "备注",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(5)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": "备注"
+    },
+    {
+     "kind": "form_item",
+     "text": "创建时间 -",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(6)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": "创建时间"
+    },
+    {
+     "kind": "form_item",
+     "text": "搜索重置",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(7)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--small",
+     "label": null
+    },
+    {
+     "kind": "form_item",
+     "text": "设定编号",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(1)",
+     "tag": "div",
+     "classes": "el-form-item is-required el-form-item--medium",
+     "label": "设定编号"
+    },
+    {
+     "kind": "form_item",
+     "text": "设定名称",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(2)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--medium",
+     "label": "设定名称"
+    },
+    {
+     "kind": "form_item",
+     "text": "分类",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(3)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--medium",
+     "label": "分类"
+    },
+    {
+     "kind": "form_item",
+     "text": "内容",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(4)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--medium",
+     "label": "内容"
+    },
+    {
+     "kind": "form_item",
+     "text": "备注",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(5)",
+     "tag": "div",
+     "classes": "el-form-item el-form-item--medium",
+     "label": "备注"
+    }
+   ],
+   "inputs": [
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(1) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入设定编号",
+     "form_label": "设定编号",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(2) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入设定名称",
+     "form_label": "设定名称",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-select.el-select--small > div.el-input.el-input--small:nth-of-type(1) > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请选择分类",
+     "form_label": "分类",
+     "readonly": true
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(4) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入内容",
+     "form_label": "内容",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--small:nth-of-type(5) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入备注",
+     "form_label": "备注",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "input[placeholder=\"开始日期\"]",
+     "tag": "input",
+     "classes": "el-range-input",
+     "type": "text",
+     "name": null,
+     "placeholder": "开始日期",
+     "form_label": "创建时间",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "input[placeholder=\"结束日期\"]",
+     "tag": "input",
+     "classes": "el-range-input",
+     "type": "text",
+     "name": null,
+     "placeholder": "结束日期",
+     "form_label": "创建时间",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "input[placeholder=\"Select\"]",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "Select",
+     "form_label": null,
+     "readonly": true
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "span.el-pagination__jump:nth-of-type(3) > div.el-input.el-input--medium > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "number",
+     "name": null,
+     "placeholder": null,
+     "form_label": null,
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(1) > div.el-form-item__content > div.el-input.el-input--medium > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入设定编号",
+     "form_label": "设定编号",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(2) > div.el-form-item__content > div.el-input.el-input--medium > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入设定名称",
+     "form_label": "设定名称",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-select.el-select--medium > div.el-input.el-input--medium:nth-of-type(1) > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请选择分类",
+     "form_label": "分类",
+     "readonly": true
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(4) > div.el-form-item__content > div.el-input.el-input--medium > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入内容",
+     "form_label": "内容",
+     "readonly": false
+    },
+    {
+     "kind": "input",
+     "text": "",
+     "selector": "div.el-form-item.el-form-item--medium:nth-of-type(5) > div.el-form-item__content > div.el-input.el-input--medium > input.el-input__inner",
+     "tag": "input",
+     "classes": "el-input__inner",
+     "type": "text",
+     "name": null,
+     "placeholder": "请输入备注",
+     "form_label": "备注",
+     "readonly": false
+    }
+   ],
+   "selects": [
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div.el-select.el-select--small",
+     "tag": "div",
+     "classes": "el-select el-select--small",
+     "form_label": "分类"
+    },
+    {
+     "kind": "widget",
+     "text": "-",
+     "selector": "div.el-date-editor.el-range-editor",
+     "tag": "div",
+     "classes": "el-date-editor el-range-editor el-input__inner el-date-editor--daterange",
+     "form_label": "创建时间"
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div.el-select.el-select--mini",
+     "tag": "div",
+     "classes": "el-select el-select--mini",
+     "form_label": null
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div:nth-of-type(3) > div.el-switch",
+     "tag": "div",
+     "classes": "el-switch drawer-switch",
+     "form_label": null
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div:nth-of-type(4) > div.el-switch",
+     "tag": "div",
+     "classes": "el-switch drawer-switch is-checked",
+     "form_label": null
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div:nth-of-type(5) > div.el-switch",
+     "tag": "div",
+     "classes": "el-switch drawer-switch is-checked",
+     "form_label": null
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div:nth-of-type(6) > div.el-switch",
+     "tag": "div",
+     "classes": "el-switch drawer-switch is-checked",
+     "form_label": null
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div:nth-of-type(7) > div.el-switch",
+     "tag": "div",
+     "classes": "el-switch drawer-switch is-checked",
+     "form_label": null
+    },
+    {
+     "kind": "widget",
+     "text": "",
+     "selector": "div.el-select.el-select--medium",
+     "tag": "div",
+     "classes": "el-select el-select--medium",
+     "form_label": "分类"
+    }
+   ],
+   "buttons": [
+    {
+     "kind": "button",
+     "text": "",
+     "selector": "div.el-dialog__wrapper:nth-of-type(3) > div.el-dialog > div.el-dialog__header:nth-of-type(1) > button.el-dialog__headerbtn",
+     "tag": "button",
+     "classes": "el-dialog__headerbtn"
+    },
+    {
+     "kind": "button",
+     "text": "确 定",
+     "selector": "div.el-dialog__footer:nth-of-type(3) > div > button.el-button.el-button--primary:nth-of-type(1)",
+     "tag": "button",
+     "classes": "el-button el-button--primary el-button--medium"
+    },
+    {
+     "kind": "button",
+     "text": "取 消",
+     "selector": "div.el-dialog__footer:nth-of-type(3) > div > button.el-button.el-button--default:nth-of-type(2)",
+     "tag": "button",
+     "classes": "el-button el-button--default el-button--medium"
+    }
+   ]
+  }
+ ],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race/raceNameAndGroupList",
+   "query_keys": [
+    "matchCd"
+   ],
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/match/get",
+   "query_keys": [
+    "matchCd"
+   ],
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race/page",
+   "query_keys": [
+    "matchCd",
+    "pageNo",
+    "pageSize"
+   ],
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/match-level/page",
+   "query_keys": [
+    "matchCd",
+    "pageNo",
+    "pageSize"
+   ],
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-kernel-log/getRacePollingInfo",
+   "query_keys": [
+    "formalFlag",
+    "logLevel",
+    "logType",
+    "matchCd",
+    "raceCdList[0]",
+    "readyRaceCdList[0]"
+   ],
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/notify-message/get-unread-count",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": "int",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/getVisibleApps",
+   "query_keys": [],
+   "status": 200,
+   "code": 200,
+   "shape": {
+    "code": "int",
+    "msg": "str",
+    "data": "NoneType",
+    "success": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/config/page",
+   "query_keys": [
+    "isAsc",
+    "orderByColumn",
+    "pageNo",
+    "pageSize"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [
+      {
+       "configCd": "str",
+       "configName": "str",
+       "type": "str",
+       "value": "str",
+       "notes": "str",
+       "seqId": "int",
+       "createTime": "NoneType"
+      }
+     ],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  }
+ ]
+}

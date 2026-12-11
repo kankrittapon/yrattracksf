@@ -1,0 +1,500 @@
+{
+ "name": "level-classify",
+ "url": "https://www.saill.cn/sf-admin/match_group/level-classify",
+ "final_url": "https://www.saill.cn/sf-admin/match_group/level-classify",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [
+   {
+    "kind": "menu",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a > li.el-menu-item",
+    "tag": "li",
+    "classes": "el-menu-item submenu-title-noDropdown",
+    "href": "/sf-admin/index"
+   },
+   {
+    "kind": "menu",
+    "text": "Event",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(2) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "Device",
+    "selector": "div:nth-of-type(3) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "System",
+    "selector": "div:nth-of-type(4) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   }
+  ],
+  "tabs": [
+   {
+    "kind": "tab",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(1)",
+    "tag": "span",
+    "classes": "tags-view-item"
+   },
+   {
+    "kind": "tab",
+    "text": "级别分类管理",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(2)",
+    "tag": "span",
+    "classes": "tags-view-item router-link-exact-active router-link-active active"
+   }
+  ],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(4) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(6) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "THA",
+    "selector": "div.el-dropdown:nth-of-type(7) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "avatar-wrapper el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "搜索",
+    "selector": "div.el-form-item__content > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "重置",
+    "selector": "div.el-form-item__content > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-pagination > button:nth-of-type(1)",
+    "tag": "button",
+    "classes": "btn-prev"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-pagination > button:nth-of-type(2)",
+    "tag": "button",
+    "classes": "btn-next"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small is-plain"
+   },
+   {
+    "kind": "button",
+    "text": "Reset",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small is-plain"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "Sailfish Events",
+    "selector": "a.sidebar-logo-link",
+    "tag": "a",
+    "classes": "sidebar-logo-link router-link-active",
+    "href": "/sf-admin/"
+   },
+   {
+    "kind": "link",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "",
+    "href": "/sf-admin/index"
+   }
+  ],
+  "inputs": [
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请输入级别分类名称\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请输入级别分类名称",
+    "form_label": "级别分类名称",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"请输入船只类型编号(2d)\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "请输入船只类型编号(2d)",
+    "form_label": "船只类型编号(2d)",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"开始日期\"]",
+    "tag": "input",
+    "classes": "el-range-input",
+    "type": "text",
+    "name": null,
+    "placeholder": "开始日期",
+    "form_label": "创建时间",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"结束日期\"]",
+    "tag": "input",
+    "classes": "el-range-input",
+    "type": "text",
+    "name": null,
+    "placeholder": "结束日期",
+    "form_label": "创建时间",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Select\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "Select",
+    "form_label": null,
+    "readonly": true
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-input.el-input--medium > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "number",
+    "name": null,
+    "placeholder": null,
+    "form_label": null,
+    "readonly": false
+   }
+  ],
+  "selects": [
+   {
+    "kind": "widget",
+    "text": "-",
+    "selector": "div.el-date-editor.el-range-editor",
+    "tag": "div",
+    "classes": "el-date-editor el-range-editor el-input__inner el-date-editor--daterange",
+    "form_label": "创建时间"
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-select.el-select--mini",
+    "tag": "div",
+    "classes": "el-select el-select--mini",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(5) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(7) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   }
+  ],
+  "form_items": [
+   {
+    "kind": "form_item",
+    "text": "级别分类名称",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(1)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "级别分类名称"
+   },
+   {
+    "kind": "form_item",
+    "text": "船只类型编号(2d)",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(2)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "船只类型编号(2d)"
+   },
+   {
+    "kind": "form_item",
+    "text": "创建时间 -",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(3)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "创建时间"
+   },
+   {
+    "kind": "form_item",
+    "text": "搜索重置",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(4)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": null
+   }
+  ],
+  "tables": [
+   {
+    "selector": "div.el-table.el-table--fit:nth-of-type(2)",
+    "columns": [
+     "主键",
+     "级别分类cd",
+     "级别分类名称",
+     "级别分类logo",
+     "船只类型编号(2d)",
+     "创建时间",
+     "操作"
+    ],
+    "row_count": 15,
+    "row_actions": []
+   }
+  ],
+  "dialogs": [],
+  "pagination": [
+   {
+    "kind": "pagination",
+    "text": "Total 44 123 Go to",
+    "selector": "div.el-pagination",
+    "tag": "div",
+    "classes": "el-pagination is-background"
+   }
+  ],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/getVisibleApps",
+   "query_keys": [],
+   "status": 200,
+   "code": 200,
+   "shape": {
+    "code": "int",
+    "msg": "str",
+    "data": "NoneType",
+    "success": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/notify-message/get-unread-count",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": "int",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/level-classify/page",
+   "query_keys": [
+    "isAsc",
+    "orderByColumn",
+    "pageNo",
+    "pageSize"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [
+      {
+       "levelClassifyCd": "str",
+       "levelClassifyName": "str",
+       "logo": "str",
+       "model": "str",
+       "seqId": "int",
+       "createTime": "NoneType"
+      }
+     ],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  }
+ ]
+}
