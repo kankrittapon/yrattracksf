@@ -1,0 +1,234 @@
+{
+ "name": "buoy-control",
+ "url": "https://www.saill.cn/sf-admin/buoy-control?matchCd=0d378d50d1e2449ba9131114d2b77bb6",
+ "final_url": "https://www.saill.cn/sf-admin/buoy-control?matchCd=0d378d50d1e2449ba9131114d2b77bb6",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "Manual",
+    "selector": "span.el-dropdown-link.el-dropdown-selfdefine",
+    "tag": "span",
+    "classes": "el-dropdown-link el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "前",
+    "selector": "button.el-button.el-button--default:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button top el-button--default el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "后",
+    "selector": "div:nth-of-type(1) > div:nth-of-type(3) > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button bottom el-button--default el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "左",
+    "selector": "button.el-button.el-button--default:nth-of-type(3)",
+    "tag": "button",
+    "classes": "el-button left el-button--default el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "右",
+    "selector": "button.el-button.el-button--default:nth-of-type(4)",
+    "tag": "button",
+    "classes": "el-button right el-button--default el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "停",
+    "selector": "button.el-button.el-button--danger:nth-of-type(5)",
+    "tag": "button",
+    "classes": "el-button center el-button--danger el-button--medium"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(5) > div:nth-of-type(1) > div:nth-of-type(4) > div",
+    "tag": "div",
+    "classes": "leaflet-zoom-animated leaflet-interactive"
+   },
+   {
+    "kind": "button",
+    "text": "×",
+    "selector": "a[aria-label=\"Close popup\"]",
+    "tag": "a",
+    "classes": "leaflet-popup-close-button"
+   },
+   {
+    "kind": "button",
+    "text": "+",
+    "selector": "a[aria-label=\"Zoom in\"]",
+    "tag": "a",
+    "classes": "leaflet-control-zoom-in"
+   },
+   {
+    "kind": "button",
+    "text": "−",
+    "selector": "a[aria-label=\"Zoom out\"]",
+    "tag": "a",
+    "classes": "leaflet-control-zoom-out"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "×",
+    "selector": "a[aria-label=\"Close popup\"]",
+    "tag": "a",
+    "classes": "leaflet-popup-close-button",
+    "href": "#close"
+   },
+   {
+    "kind": "link",
+    "text": "+",
+    "selector": "a[aria-label=\"Zoom in\"]",
+    "tag": "a",
+    "classes": "leaflet-control-zoom-in",
+    "href": "#"
+   },
+   {
+    "kind": "link",
+    "text": "−",
+    "selector": "a[aria-label=\"Zoom out\"]",
+    "tag": "a",
+    "classes": "leaflet-control-zoom-out",
+    "href": "#"
+   }
+  ],
+  "inputs": [],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": [
+   {
+    "kind": "map_or_canvas",
+    "text": "Lat：36.0 Lng：120.0 Time：2026-12-11 13:03:00 × + −",
+    "selector": "#map",
+    "tag": "div",
+    "classes": "leaflet-container leaflet-touch leaflet-fade-anim leaflet-grab",
+    "src": null
+   }
+  ]
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/device/all/getNettyWebsocketUrl",
+   "query_keys": [],
+   "status": 200,
+   "code": 400,
+   "shape": {
+    "code": "int",
+    "data": "NoneType",
+    "msg": "str"
+   }
+  }
+ ]
+}

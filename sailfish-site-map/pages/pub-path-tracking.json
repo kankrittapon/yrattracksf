@@ -1,0 +1,389 @@
+{
+ "name": "pub-path-tracking",
+ "url": "https://www.saill.cn/#/path_tracking",
+ "final_url": "https://www.saill.cn/#/path_tracking",
+ "dom": {
+  "title": "旗鱼体育 - 水上运动传播专家",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "英文",
+    "selector": "#dropdownLanguage",
+    "tag": "a",
+    "classes": "dropdown-toggle"
+   },
+   {
+    "kind": "button",
+    "text": "Download App",
+    "selector": "span.app-download.app-download--desktop > span > button.app-download-trigger.el-popover__reference",
+    "tag": "button",
+    "classes": "app-download-trigger el-popover__reference"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--left:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--left"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--right:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--right"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div:nth-of-type(2) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--left:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--left"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div:nth-of-type(2) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--right:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--right"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--left:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--left"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--right:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--right"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div:nth-of-type(2) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--left:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--left"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div:nth-of-type(2) > div:nth-of-type(2) > div.el-carousel.el-carousel--horizontal > div.el-carousel__container > button.el-carousel__arrow.el-carousel__arrow--right:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-carousel__arrow el-carousel__arrow--right"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > button",
+    "tag": "button",
+    "classes": "ColorSwitcher__control"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div > button:nth-of-type(1)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div > button:nth-of-type(2)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div > button:nth-of-type(3)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div > button:nth-of-type(4)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div > button:nth-of-type(5)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(2) > div > button:nth-of-type(6)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > button",
+    "tag": "button",
+    "classes": "ColorSwitcher__control"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div > button:nth-of-type(1)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div > button:nth-of-type(2)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div > button:nth-of-type(3)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div > button:nth-of-type(4)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div > button:nth-of-type(5)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div > button:nth-of-type(6)",
+    "tag": "button",
+    "classes": "ColorSwitcher__switch"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "英文",
+    "selector": "#dropdownLanguage",
+    "tag": "a",
+    "classes": "dropdown-toggle",
+    "href": "#"
+   },
+   {
+    "kind": "link",
+    "text": "Email: info@saill.cn",
+    "selector": "a.navbar-link",
+    "tag": "a",
+    "classes": "navbar-link",
+    "href": "mailto:info@saill.cn"
+   },
+   {
+    "kind": "link",
+    "text": "Events",
+    "selector": "ul.navbar-nav > li:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/events-en"
+   },
+   {
+    "kind": "link",
+    "text": "Tracking",
+    "selector": "#serviceMenuA",
+    "tag": "a",
+    "classes": "nav-link dropdown-toggle",
+    "href": "#"
+   },
+   {
+    "kind": "link",
+    "text": "Automatic-Buoy",
+    "selector": "ul.navbar-nav > li:nth-of-type(3) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/automatic-buoy-en"
+   },
+   {
+    "kind": "link",
+    "text": "Live Streaming",
+    "selector": "#serviceMenuB",
+    "tag": "a",
+    "classes": "nav-link dropdown-toggle",
+    "href": "#"
+   },
+   {
+    "kind": "link",
+    "text": "Contact Us",
+    "selector": "ul.navbar-nav > li:nth-of-type(5) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/contact-en"
+   },
+   {
+    "kind": "link",
+    "text": "Event Info Platform",
+    "selector": "li:nth-of-type(6) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "https://www.saill.cn/sailingrule-ui/wel"
+   },
+   {
+    "kind": "link",
+    "text": "Docs",
+    "selector": "li:nth-of-type(7) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "https://www.saill.cn/docs"
+   },
+   {
+    "kind": "link",
+    "text": "Access to service",
+    "selector": "div.navbar-nav.app-download-desktop-extras:nth-of-type(3) > div:nth-of-type(2) > a",
+    "tag": "a",
+    "classes": "btn btn-sm btn-grad text-white",
+    "href": "#/contact-en"
+   },
+   {
+    "kind": "link",
+    "text": "Latest products",
+    "selector": "div:nth-of-type(3) > div > ul > li:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/product-tracer-en"
+   },
+   {
+    "kind": "link",
+    "text": "Events",
+    "selector": "div:nth-of-type(3) > div > ul > li:nth-of-type(2) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/events-en"
+   },
+   {
+    "kind": "link",
+    "text": "Sailfish Video",
+    "selector": "div:nth-of-type(3) > div > ul > li:nth-of-type(3) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/videos-en"
+   },
+   {
+    "kind": "link",
+    "text": "Blog",
+    "selector": "div:nth-of-type(3) > div > ul > li:nth-of-type(4) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/blog-list-en"
+   },
+   {
+    "kind": "link",
+    "text": "FAQs",
+    "selector": "div:nth-of-type(3) > div > ul > li:nth-of-type(5) > a",
+    "tag": "a",
+    "classes": "nav-link",
+    "href": "#/faq-en"
+   },
+   {
+    "kind": "link",
+    "text": "Join us",
+    "selector": "div:nth-of-type(4) > div > div > a",
+    "tag": "a",
+    "classes": "btn btn-dark mb-0",
+    "href": "#/contact?email="
+   },
+   {
+    "kind": "link",
+    "text": "SailFish.",
+    "selector": "div:nth-of-type(3) > div > div > div:nth-of-type(1) > a:nth-of-type(1)",
+    "tag": "a",
+    "classes": "",
+    "href": "#/index"
+   },
+   {
+    "kind": "link",
+    "text": "粤ICP备18008383号",
+    "selector": "a:nth-of-type(2)",
+    "tag": "a",
+    "classes": "text-secondary",
+    "href": "http://beian.miit.gov.cn"
+   },
+   {
+    "kind": "link",
+    "text": "Home",
+    "selector": "div > div > div:nth-of-type(2) > ul > li:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "list-group-item-action",
+    "href": "#/index-en"
+   },
+   {
+    "kind": "link",
+    "text": "About",
+    "selector": "div > div > div:nth-of-type(2) > ul > li:nth-of-type(2) > a",
+    "tag": "a",
+    "classes": "list-group-item-action",
+    "href": "#/about-en"
+   },
+   {
+    "kind": "link",
+    "text": "Track",
+    "selector": "div > div > div:nth-of-type(2) > ul > li:nth-of-type(3) > a",
+    "tag": "a",
+    "classes": "list-group-item-action",
+    "href": "#/service-tracking-en"
+   },
+   {
+    "kind": "link",
+    "text": "Service",
+    "selector": "div > div > div:nth-of-type(2) > ul > li:nth-of-type(4) > a",
+    "tag": "a",
+    "classes": "list-group-item-action",
+    "href": "#/service-video-en"
+   },
+   {
+    "kind": "link",
+    "text": "Media",
+    "selector": "div > div > div:nth-of-type(2) > ul > li:nth-of-type(5) > a",
+    "tag": "a",
+    "classes": "list-group-item-action pr-0",
+    "href": "#/service-media-en"
+   }
+  ],
+  "inputs": [
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Enter email...\"]",
+    "tag": "input",
+    "classes": "form-control border-white mb-3",
+    "type": "text",
+    "name": null,
+    "placeholder": "Enter email...",
+    "form_label": null,
+    "readonly": false
+   }
+  ],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": []
+}

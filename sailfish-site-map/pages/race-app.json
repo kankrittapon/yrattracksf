@@ -1,0 +1,22 @@
+{
+ "name": "race-app",
+ "url": "https://www.saill.cn/s/raceApp",
+ "final_url": "https://www.saill.cn/s/raceApp",
+ "dom": {
+  "title": "",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [],
+  "links": [],
+  "inputs": [],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": []
+}

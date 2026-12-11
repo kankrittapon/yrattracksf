@@ -1,0 +1,685 @@
+{
+ "name": "device-list",
+ "url": "https://www.saill.cn/sf-admin/device/device",
+ "final_url": "https://www.saill.cn/sf-admin/device/device",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [
+   {
+    "kind": "menu",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a > li.el-menu-item",
+    "tag": "li",
+    "classes": "el-menu-item submenu-title-noDropdown",
+    "href": "/sf-admin/index"
+   },
+   {
+    "kind": "menu",
+    "text": "Event",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(2) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "Device",
+    "selector": "div:nth-of-type(3) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "Device List",
+    "selector": "div:nth-of-type(3) > li.el-submenu > ul.el-menu.el-menu--inline > div:nth-of-type(1) > a > li.el-menu-item",
+    "tag": "li",
+    "classes": "el-menu-item is-active",
+    "href": "/sf-admin/device/device"
+   },
+   {
+    "kind": "menu",
+    "text": "Device Data",
+    "selector": "ul.el-menu.el-menu--inline > div:nth-of-type(2) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   },
+   {
+    "kind": "menu",
+    "text": "System",
+    "selector": "div:nth-of-type(4) > li.el-submenu > div.el-submenu__title",
+    "tag": "div",
+    "classes": "el-submenu__title",
+    "href": null
+   }
+  ],
+  "tabs": [
+   {
+    "kind": "tab",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(1)",
+    "tag": "span",
+    "classes": "tags-view-item"
+   },
+   {
+    "kind": "tab",
+    "text": "Device List",
+    "selector": "div.el-scrollbar__view > span:nth-of-type(2)",
+    "tag": "span",
+    "classes": "tags-view-item router-link-exact-active router-link-active active"
+   }
+  ],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(4) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-tooltip.el-dropdown:nth-of-type(6) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "THA",
+    "selector": "div.el-dropdown:nth-of-type(7) > div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "avatar-wrapper el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "Search",
+    "selector": "div.el-form-item__content > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "Reset",
+    "selector": "div.el-form-item__content > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "Simple Mode",
+    "selector": "div.el-col.el-col-1\\.5:nth-of-type(1) > button.el-button.el-button--default",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "Del",
+    "selector": "button.el-button.el-button--danger",
+    "tag": "button",
+    "classes": "el-button el-button--danger el-button--mini is-disabled"
+   },
+   {
+    "kind": "button",
+    "text": "Export",
+    "selector": "button.el-button.el-button--warning",
+    "tag": "button",
+    "classes": "el-button el-button--warning el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "Common Command",
+    "selector": "div.el-dropdown > button.el-button.el-button--success",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--small is-disabled"
+   },
+   {
+    "kind": "button",
+    "text": "Copy",
+    "selector": "div.el-col.el-col-1\\.5:nth-of-type(6) > button.el-button.el-button--success",
+    "tag": "button",
+    "classes": "el-button el-button--success el-button--mini"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "button.el-button.el-tooltip:nth-of-type(3)",
+    "tag": "button",
+    "classes": "el-button el-tooltip item el-button--default"
+   },
+   {
+    "kind": "button",
+    "text": "Save",
+    "selector": "div > div > div > button.el-button.el-button--primary:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small is-plain"
+   },
+   {
+    "kind": "button",
+    "text": "Reset",
+    "selector": "div:nth-of-type(2) > div > div > div > button.el-button.el-button--default:nth-of-type(2)",
+    "tag": "button",
+    "classes": "el-button el-button--default el-button--small is-plain"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "Sailfish Events",
+    "selector": "a.sidebar-logo-link",
+    "tag": "a",
+    "classes": "sidebar-logo-link router-link-active",
+    "href": "/sf-admin/"
+   },
+   {
+    "kind": "link",
+    "text": "Index",
+    "selector": "div.el-scrollbar__view > ul.el-menu > div:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "",
+    "href": "/sf-admin/index"
+   },
+   {
+    "kind": "link",
+    "text": "Device List",
+    "selector": "div:nth-of-type(3) > li.el-submenu > ul.el-menu.el-menu--inline > div:nth-of-type(1) > a",
+    "tag": "a",
+    "classes": "router-link-exact-active router-link-active",
+    "href": "/sf-admin/device/device"
+   }
+  ],
+  "inputs": [
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(1) > div.el-form-item__content > div.el-select.el-select--small > div.el-input.el-input--small:nth-of-type(1) > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Match",
+    "readonly": true
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(2) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Device",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(3) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Device Name",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(4) > div.el-form-item__content > div.el-select.el-select--small > div.el-input.el-input--small:nth-of-type(1) > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Type",
+    "readonly": true
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(5) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Hardware No.",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(6) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "ICCID",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(7) > div.el-form-item__content > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Version",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(8) > div.el-form-item__content > div.el-select.el-select--small > div.el-input.el-input--small:nth-of-type(1) > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Online status",
+    "readonly": true
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-col.el-col-11:nth-of-type(1) > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Battery",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "div.el-col.el-col-11:nth-of-type(3) > div.el-input.el-input--small > input.el-input__inner",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": null,
+    "form_label": "Battery",
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Select\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "Select",
+    "form_label": null,
+    "readonly": true
+   }
+  ],
+  "selects": [
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(1) > div.el-form-item__content > div.el-select.el-select--small",
+    "tag": "div",
+    "classes": "el-select el-select--small",
+    "form_label": "Match"
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(4) > div.el-form-item__content > div.el-select.el-select--small",
+    "tag": "div",
+    "classes": "el-select el-select--small",
+    "form_label": "Type"
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(8) > div.el-form-item__content > div.el-select.el-select--small",
+    "tag": "div",
+    "classes": "el-select el-select--small",
+    "form_label": "Online status"
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div.el-select.el-select--mini",
+    "tag": "div",
+    "classes": "el-select el-select--mini",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(3) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(4) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(5) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(6) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   },
+   {
+    "kind": "widget",
+    "text": "",
+    "selector": "div:nth-of-type(7) > div.el-switch",
+    "tag": "div",
+    "classes": "el-switch drawer-switch is-checked",
+    "form_label": null
+   }
+  ],
+  "form_items": [
+   {
+    "kind": "form_item",
+    "text": "Match",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(1)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Match"
+   },
+   {
+    "kind": "form_item",
+    "text": "Device",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(2)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": " Device"
+   },
+   {
+    "kind": "form_item",
+    "text": "Device Name",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(3)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Device Name"
+   },
+   {
+    "kind": "form_item",
+    "text": "Type",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(4)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Type"
+   },
+   {
+    "kind": "form_item",
+    "text": "Hardware No.",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(5)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Hardware No."
+   },
+   {
+    "kind": "form_item",
+    "text": "ICCID",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(6)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "ICCID"
+   },
+   {
+    "kind": "form_item",
+    "text": "Version",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(7)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Version"
+   },
+   {
+    "kind": "form_item",
+    "text": "Online status",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(8)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Online status"
+   },
+   {
+    "kind": "form_item",
+    "text": "Battery -",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(9)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": "Battery"
+   },
+   {
+    "kind": "form_item",
+    "text": "SearchReset",
+    "selector": "div.el-form-item.el-form-item--small:nth-of-type(10)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--small",
+    "label": null
+   }
+  ],
+  "tables": [
+   {
+    "selector": "div.vxe-table.vxe-table--render-default:nth-of-type(3)",
+    "columns": [
+     "Device",
+     "Device Name",
+     "Online status",
+     "Battery",
+     "Latest gps time",
+     "Type",
+     "Hardware No.",
+     "Actions"
+    ],
+    "row_count": 0,
+    "row_actions": []
+   }
+  ],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/notify-message/get-unread-count",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": "int",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/getVisibleApps",
+   "query_keys": [],
+   "status": 200,
+   "code": 200,
+   "shape": {
+    "code": "int",
+    "msg": "str",
+    "data": "NoneType",
+    "success": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/match/page",
+   "query_keys": [
+    "isAsc",
+    "orderByColumn",
+    "pageSize"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [
+      {
+       "matchCd": "str",
+       "matchName": "str",
+       "matchLogo": "str",
+       "matchStart": "str",
+       "matchEnd": "str",
+       "country": "str",
+       "city": "str",
+       "address": "str",
+       "centerLng": "str",
+       "centerLat": "str",
+       "isPublic": "str",
+       "ybUrl": "NoneType",
+       "currentStep": "int",
+       "stepOverFlag": "str",
+       "odfCompetitionCode": "NoneType",
+       "resultUrl": "NoneType",
+       "sosEmail": "NoneType",
+       "seqId": "int",
+       "createTime": "int",
+       "tenantName": "NoneType",
+       "notFinishRaceCount": "NoneType",
+       "informalCount": "NoneType",
+       "delTempTracDataTime": "NoneType"
+      }
+     ],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  }
+ ]
+}

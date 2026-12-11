@@ -1,0 +1,235 @@
+{
+ "name": "race-live-control",
+ "url": "https://www.saill.cn/sf-admin/race-live-control?raceCd=b0b4eb68c4e948a8889b46d1c38da9a3&matchCd=0d378d50d1e2449ba9131114d2b77bb6&raceName=x&rounds=R1&formalFlag=1",
+ "final_url": "https://www.saill.cn/sf-admin/race-live-control?raceCd=b0b4eb68c4e948a8889b46d1c38da9a3&matchCd=0d378d50d1e2449ba9131114d2b77bb6&raceName=x&rounds=R1&formalFlag=1",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "Refresh",
+    "selector": "div:nth-of-type(2) > button.el-button.el-button--primary",
+    "tag": "button",
+    "classes": "el-button el-button--primary el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "Start Sailing",
+    "selector": "div:nth-of-type(4) > button.el-button.el-button--text:nth-of-type(1)",
+    "tag": "button",
+    "classes": "el-button action-btn el-button--text el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "Edit",
+    "selector": "button.el-button.el-button--text:nth-of-type(4)",
+    "tag": "button",
+    "classes": "el-button action-btn el-button--text el-button--small"
+   },
+   {
+    "kind": "button",
+    "text": "More",
+    "selector": "div.el-dropdown > button.el-button.el-button--text",
+    "tag": "button",
+    "classes": "el-button action-btn el-button--text el-button--small"
+   }
+  ],
+  "links": [],
+  "inputs": [],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/get-permission-info",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "user": {
+      "id": "int",
+      "nickname": "str",
+      "avatar": "str"
+     },
+     "roles": [
+      "str"
+     ],
+     "permissions": [
+      "str"
+     ]
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/dict-data/list-all-simple",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "dictType": "str",
+      "value": "str",
+      "label": "str",
+      "colorType": "str",
+      "cssClass": "str"
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/auth/list-menus",
+   "query_keys": [],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": [
+     {
+      "id": "int",
+      "parentId": "int",
+      "name": "str",
+      "path": "str",
+      "component": "NoneType",
+      "icon": "str",
+      "visible": "bool",
+      "keepAlive": "bool",
+      "children": [
+       {
+        "id": "…",
+        "parentId": "…",
+        "name": "…",
+        "path": "…",
+        "component": "…",
+        "icon": "…",
+        "visible": "…",
+        "keepAlive": "…",
+        "children": "…"
+       }
+      ]
+     }
+    ],
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race/page",
+   "query_keys": [
+    "matchCd",
+    "pageNo",
+    "pageSize",
+    "status"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "list": [
+      {
+       "raceCd": "str",
+       "matchCd": "str",
+       "levelCd": "str",
+       "rounds": "str",
+       "groupName": "str",
+       "raceType": "str",
+       "status": "str",
+       "readyTime": "str",
+       "startTime": "str",
+       "endTime": "str",
+       "searouteRole": "str",
+       "searouteCd": "str",
+       "searouteRoleCd": "str",
+       "viewConfig": "str",
+       "windInstruments": "str",
+       "medalFlag": "int",
+       "medalRatio": "str",
+       "currentStep": "int",
+       "stepOverFlag": "str",
+       "raceName": "str",
+       "openFlag": "str",
+       "searoute": "str",
+       "mode": "str",
+       "firstLegType": "str",
+       "windCog": "NoneType",
+       "seqId": "int",
+       "createTime": "int",
+       "replayFlag": "NoneType",
+       "createReplayResult": "NoneType",
+       "levelClassifyLogo": "str",
+       "createReplayLog": "NoneType",
+       "deviceCdList": "NoneType",
+       "lockRank": "NoneType",
+       "firstPointTime": "NoneType",
+       "firstOverTime": "NoneType",
+       "matchName": "NoneType",
+       "matchLogo": "NoneType",
+       "replayProgress": "NoneType",
+       "searouteName": "str",
+       "updateTime": "int",
+       "tenantName": "NoneType",
+       "openChartFlag": "NoneType",
+       "startCheckFlag": "NoneType",
+       "buoyTimeLogInfo": "NoneType",
+       "overTeamCount": "NoneType",
+       "noRedisDataFlag": "NoneType"
+      }
+     ],
+     "total": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race-kernel-log/getRacePollingInfo",
+   "query_keys": [
+    "matchCd",
+    "readyRaceCdList[0]"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "raceReplayLogList": "NoneType",
+     "raceAutoCheckStartList": "NoneType",
+     "raceFirstBuoyTimeLogList": "NoneType",
+     "reportStartList": "NoneType"
+    },
+    "msg": "str"
+   }
+  }
+ ]
+}

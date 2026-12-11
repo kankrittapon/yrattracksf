@@ -1,0 +1,109 @@
+{
+ "name": "customer-report-list",
+ "url": "https://www.saill.cn/sf-admin/customer-report-list?matchCd=0d378d50d1e2449ba9131114d2b77bb6",
+ "final_url": "https://www.saill.cn/sf-admin/customer-report-list?matchCd=0d378d50d1e2449ba9131114d2b77bb6",
+ "dom": {
+  "title": "Sailfish Events",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [],
+  "buttons": [],
+  "links": [],
+  "inputs": [],
+  "selects": [],
+  "form_items": [],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [
+    "tenantId"
+   ],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/race/open/getMatch",
+   "query_keys": [
+    "matchCd"
+   ],
+   "status": 200,
+   "code": 0,
+   "shape": {
+    "code": "int",
+    "data": {
+     "createTime": "int",
+     "updateTime": "int",
+     "creator": "str",
+     "updater": "str",
+     "delFlag": "int",
+     "seqId": "int",
+     "matchCd": "str",
+     "matchName": "str",
+     "matchLogo": "str",
+     "matchStart": "str",
+     "matchEnd": "str",
+     "country": "str",
+     "city": "str",
+     "address": "str",
+     "centerLng": "str",
+     "centerLat": "str",
+     "isPublic": "str",
+     "ybUrl": "NoneType",
+     "currentStep": "int",
+     "stepOverFlag": "str",
+     "odfCompetitionCode": "NoneType",
+     "resultUrl": "NoneType",
+     "sosEmail": "str",
+     "openChartFlag": "str",
+     "tenantId": "int"
+    },
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/customer-match/open/race-list",
+   "query_keys": [
+    "isAsc",
+    "matchCd",
+    "orderByColumn",
+    "pageNo",
+    "pageSize"
+   ],
+   "status": 200,
+   "code": 500,
+   "shape": {
+    "code": "int",
+    "data": "NoneType",
+    "msg": "str"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/match/customer/open/get-customer",
+   "query_keys": [
+    "customerCd"
+   ],
+   "status": 200,
+   "code": 500,
+   "shape": {
+    "code": "int",
+    "data": "NoneType",
+    "msg": "str"
+   }
+  }
+ ]
+}

@@ -1,0 +1,159 @@
+{
+ "name": "login",
+ "url": "https://www.saill.cn/sf-admin/login",
+ "final_url": "https://www.saill.cn/sf-admin/login",
+ "dom": {
+  "title": "旗鱼赛事系统",
+  "breadcrumb": [],
+  "sidebar_menu": [],
+  "tabs": [
+   {
+    "kind": "tab",
+    "text": "Password",
+    "selector": "#tab-password",
+    "tag": "div",
+    "classes": "el-tabs__item is-top is-active"
+   },
+   {
+    "kind": "tab",
+    "text": "Email",
+    "selector": "#tab-email",
+    "tag": "div",
+    "classes": "el-tabs__item is-top"
+   },
+   {
+    "kind": "tab",
+    "text": "Phone",
+    "selector": "#tab-phone",
+    "tag": "div",
+    "classes": "el-tabs__item is-top"
+   }
+  ],
+  "buttons": [
+   {
+    "kind": "button",
+    "text": "",
+    "selector": "div.el-dropdown-selfdefine",
+    "tag": "div",
+    "classes": "el-dropdown-selfdefine"
+   },
+   {
+    "kind": "button",
+    "text": "Sign in",
+    "selector": "div.el-form-item__content > button.el-button.el-button--default",
+    "tag": "button",
+    "classes": "el-button login-btn el-button--default el-button--medium"
+   }
+  ],
+  "links": [
+   {
+    "kind": "link",
+    "text": "Terms of Service",
+    "selector": "a:nth-of-type(1)",
+    "tag": "a",
+    "classes": "",
+    "href": "https://www.saill.cn/uc/terms"
+   },
+   {
+    "kind": "link",
+    "text": "Privacy Policy",
+    "selector": "a:nth-of-type(2)",
+    "tag": "a",
+    "classes": "",
+    "href": "https://www.saill.cn/uc/privacy"
+   }
+  ],
+  "inputs": [
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Tenant Name\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "Tenant Name",
+    "form_label": null,
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Account\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "text",
+    "name": null,
+    "placeholder": "Account",
+    "form_label": null,
+    "readonly": false
+   },
+   {
+    "kind": "input",
+    "text": "",
+    "selector": "input[placeholder=\"Password\"]",
+    "tag": "input",
+    "classes": "el-input__inner",
+    "type": "password",
+    "name": null,
+    "placeholder": "Password",
+    "form_label": null,
+    "readonly": false
+   }
+  ],
+  "selects": [],
+  "form_items": [
+   {
+    "kind": "form_item",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--medium:nth-of-type(1)",
+    "tag": "div",
+    "classes": "el-form-item is-required el-form-item--medium",
+    "label": null
+   },
+   {
+    "kind": "form_item",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--medium:nth-of-type(2)",
+    "tag": "div",
+    "classes": "el-form-item is-required el-form-item--medium",
+    "label": null
+   },
+   {
+    "kind": "form_item",
+    "text": "",
+    "selector": "div.el-form-item.el-form-item--medium:nth-of-type(3)",
+    "tag": "div",
+    "classes": "el-form-item is-required el-form-item--medium",
+    "label": null
+   },
+   {
+    "kind": "form_item",
+    "text": "Sign in",
+    "selector": "div.el-form-item.el-form-item--medium:nth-of-type(5)",
+    "tag": "div",
+    "classes": "el-form-item el-form-item--medium",
+    "label": null
+   }
+  ],
+  "tables": [],
+  "dialogs": [],
+  "pagination": [],
+  "canvases_maps": []
+ },
+ "dialogs_opened": [],
+ "api_calls": [
+  {
+   "method": "GET",
+   "path": "/sf-admin/api/admin-api/system/uc/sso/check-login-state",
+   "query_keys": [],
+   "status": 200,
+   "code": null,
+   "shape": {
+    "loggedIn": "bool",
+    "message": "str",
+    "linked": "bool"
+   }
+  }
+ ]
+}
