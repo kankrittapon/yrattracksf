@@ -84,7 +84,10 @@ def normalize_team(team: dict[str, Any]) -> dict[str, Any]:
         "relative_angle_degree": None,
         "upwind_vmg_knots": None,
         "wind_reading_captured_at_ms": None,
-        "vmc_knots": _number(runtime, 27),
+        # runtime[30] is VMC; runtime[27] is the race's running max SOG (the
+        # SailFish track page reads them as vmc / maxSog, and our own stored
+        # index-27 values never decrease within a race).
+        "vmc_knots": _number(runtime, 30),
         "raw_runtime": runtime,
     }
 

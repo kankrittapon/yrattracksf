@@ -2,6 +2,17 @@
 
 เอกสารนี้สรุปการเปลี่ยนแปลงสำคัญของระบบ SailFish Race Intelligence
 
+## 2026-12-11 — แก้ index ของ VMC ใน runtime
+
+### แก้ไข: `vmc_knots` อ่านผิด field (`runtime[27]` = SOG สูงสุด ไม่ใช่ VMC)
+
+- `app/decoder.py::normalize_team` เปลี่ยนจาก `runtime[27]` เป็น `runtime[30]`
+- หลักฐาน: โค้ดหน้า track ของ SailFish (`appX.min.js`) map `[27] → maxSog`, `[30] → vmc`, `[40] → vmg`
+  และข้อมูลที่เก็บไว้ใน local DB 124,376 แถว: ค่า index 27 **ไม่เคยลดลง** ภายในรอบเดียวกัน
+  (0 ครั้ง), ไม่เคยติดลบ และ ≥ SOG 99.96% — คือ max SOG สะสม ไม่ใช่ VMC
+  (การ "ยืนยัน" เมื่อ 2026-07-30 น่าจะเทียบกับคอลัมน์ Max.SOG ที่อยู่ติดกัน)
+- ข้อมูลเก่าที่บันทึกไปแล้ว `vmc_knots` ยังเป็นค่า max SOG อยู่ (ไม่มี raw runtime เหลือให้ backfill ค่าที่ถูกต้อง)
+
 ## 2026-08-14 (ต่อ x4) — HawkCast production closeout
 
 ### แก้ไข: TrackerMonitor poll HawkCast race ผ่าน SailFish API (log noise)

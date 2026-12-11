@@ -51,13 +51,13 @@ def test_normalize_team_uses_team_identity() -> None:
     assert result["vmc_knots"] is None
 
 
-def test_normalize_team_reads_vmc_from_runtime_index_27() -> None:
-    # This is the field the SailFish site itself displays under "VMC" on its
-    # Ranking Board - not a value we compute.
+def test_normalize_team_reads_vmc_from_runtime_index_30() -> None:
+    # SailFish's track page maps runtime[30] -> vmc and runtime[27] -> maxSog.
     runtime = [""] * 51
-    runtime[27] = "3.3436"
+    runtime[27] = "6.1"   # running max SOG - must not leak into vmc_knots
+    runtime[30] = "-1.25"  # VMC can be negative when sailing away from the mark
     result = normalize_team({"raceCd": "race", "teamCd": "team-a", "runtime": runtime})
-    assert result["vmc_knots"] == 3.3436
+    assert result["vmc_knots"] == -1.25
 
 
 def test_live_frame_types() -> None:
